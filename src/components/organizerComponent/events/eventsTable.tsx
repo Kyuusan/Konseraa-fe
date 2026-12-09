@@ -43,7 +43,7 @@ export function EventsTable({ events }: { events: OrganizerEvent[] }) {
                   </div>
                 </TableCell>
                 <TableCell className="whitespace-nowrap text-text-primary/70">
-                  {formatDate(event.starts_at, event.venue.timezone)}
+                  {event.starts_at ? formatDate(event.starts_at, event.venue.timezone) : "Not set"}
                 </TableCell>
                 <TableCell>
                   <StatusBadge status={event.status} />

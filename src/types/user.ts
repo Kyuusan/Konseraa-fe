@@ -30,6 +30,61 @@ export const SessionSchema = z.object({
 });
 export type Session = z.infer<typeof SessionSchema>;
 
+export const ORGANIZER_VERIFICATION_STATUSES = ["pending", "in_review", "approved", "rejected"] as const;
+
+/** models.UserProfile. Optional columns are left out of the JSON when empty. */
+export const UserProfileSchema = z.object({
+  id: z.uuid(),
+  full_name: z.string(),
+  avatar_url: z.string().optional(),
+  /** Timestamp at midnight; the date part is what matters. */
+  date_of_birth: z.string().optional(),
+  gender: z.string().optional(),
+  address_line: z.string().optional(),
+  city: z.string().optional(),
+  province: z.string().optional(),
+  postal_code: z.string().optional(),
+  country: z.string(),
+});
+export type UserProfile = z.infer<typeof UserProfileSchema>;
+
+/** models.UserPreference. */
+export const UserPreferenceSchema = z.object({
+  favorite_genres: z.array(z.string()).nullable().transform((value) => value ?? []),
+  favorite_artists: z.array(z.string()).nullish().transform((value) => value ?? []),
+  notify_push: z.boolean(),
+  notify_email: z.boolean(),
+  notify_sms: z.boolean(),
+  marketing_opt_in: z.boolean(),
+});
+export type UserPreference = z.infer<typeof UserPreferenceSchema>;
+
+/** models.OrganizerSummary. */
+const OrganizerSummarySchema = z.object({
+  id: z.uuid(),
+  company_name: z.string(),
+  verification_status: z.enum(ORGANIZER_VERIFICATION_STATUSES),
+});
+
+/** dto.MeResponse: GET /users/me, the signed-in account. */
+export const MeSchema = z.object({
+  id: z.uuid(),
+  email: z.email(),
+  phone: z.string().nullable(),
+  status: z.enum(USER_STATUSES),
+  roles: z.array(z.enum(USER_ROLES)).nullable().transform((value) => value ?? []),
+  created_at: z.iso.datetime({ offset: true }),
+  profile: UserProfileSchema.nullable(),
+  preferences: UserPreferenceSchema.nullable(),
+  /** The organizer profile this account owns, if it applied. */
+  organizer: OrganizerSummarySchema.nullable(),
+  /** The organizer a gatekeeper account scans for. */
+  gatekeeper_for: OrganizerSummarySchema.nullish().transform((value) => value ?? null),
+  /** A gatekeeper must replace the temporary password its organizer set. */
+  must_change_password: z.boolean(),
+});
+export type Me = z.infer<typeof MeSchema>;
+
 /** favorite_genres of PUT /users/me/preferences (in spec); drives "Recommended for you". */
 export const FavoriteGenresSchema = z.object({
   favorite_genres: z.array(z.string()).min(1, "Pick at least one genre.").max(10, "Pick up to 10 genres."),
@@ -48,6 +103,11 @@ export const PersonalInfoSchema = z.object({
   city: z.string().trim().max(80),
   province: z.string().trim().max(80),
   postal_code: z.string().trim().regex(/^(\d{5})?$/, "Indonesian postal codes have 5 digits."),
-  country: z.string().trim().min(2, "Enter your country."),
+  /** ISO 3166-1 alpha-2 (the backend takes exactly 2 letters). */
+  country: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z]{2}$/, "Use the 2-letter country code, e.g. ID.")
+    .transform((value) => value.toUpperCase()),
 });
 export type PersonalInfo = z.infer<typeof PersonalInfoSchema>;

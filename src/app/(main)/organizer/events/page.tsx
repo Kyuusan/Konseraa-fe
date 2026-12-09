@@ -1,4 +1,4 @@
-import { getOrganizerEvents } from "@/__fixtures__/organizerEvents";
+import { getOrganizerEvents } from "@/lib/api/events";
 import { EventsByStatus } from "@/components/organizerComponent/events/eventsByStatus";
 import { toStatusFilter } from "@/components/organizerComponent/events/statusFilters";
 import { requireApprovedOrganizer } from "@/components/organizerComponent/requireApprovedOrganizer";
@@ -24,7 +24,7 @@ export default async function Page({ searchParams }: PageProps) {
           </ButtonLink>
         }
       />
-      <EventsByStatus events={getOrganizerEvents()} initialStatus={initialStatus} />
+      <EventsByStatus events={await getOrganizerEvents()} initialStatus={initialStatus} />
     </div>
   );
 }

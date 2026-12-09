@@ -1,7 +1,12 @@
 "use client";
 
 import { Ellipsis, KeyRound, Power, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import {
+  deleteGatekeeperAction,
+  resetGatekeeperPasswordAction,
+  setGatekeeperActiveAction,
+} from "@/app/(main)/organizer/gatekeepers/actions";
 import { Button } from "@/components/animate-ui/components/buttons/button";
 import {
   Dialog,
@@ -28,29 +33,62 @@ import { CredentialsCard, generatePassword } from "./credentialsCard";
 const TIME_ZONE = "Asia/Jakarta";
 
 interface GatekeeperManagerProps {
-  organizerId: string;
   gatekeepers: Gatekeeper[];
   /** Events new gatekeepers can be assigned to. */
   assignableEvents: { id: string; title: string }[];
   eventTitles: Record<string, string>;
 }
 
-// Changes stand in for API calls and last until reload.
-export function GatekeeperManager({ organizerId, gatekeepers: initial, assignableEvents, eventTitles }: GatekeeperManagerProps) {
+// Each change goes to /organizer/gatekeepers; the list follows the backend's answer.
+export function GatekeeperManager({ gatekeepers: initial, assignableEvents, eventTitles }: GatekeeperManagerProps) {
   const [gatekeepers, setGatekeepers] = useState(initial);
   const [reset, setReset] = useState<{ name: string; email: string; password: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startSaving] = useTransition();
 
-  const update = (id: string, patch: Partial<Gatekeeper>) =>
-    setGatekeepers((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+  const replace = (next: Gatekeeper) =>
+    setGatekeepers((current) => current.map((item) => (item.id === next.id ? next : item)));
+
+  function toggle(gatekeeper: Gatekeeper) {
+    setError(null);
+    startSaving(async () => {
+      const answer = await setGatekeeperActiveAction(gatekeeper.id, gatekeeper.status !== "active");
+      if (answer.ok) replace(answer.data);
+      else setError(answer.error);
+    });
+  }
+
+  function remove(gatekeeper: Gatekeeper) {
+    setError(null);
+    startSaving(async () => {
+      const answer = await deleteGatekeeperAction(gatekeeper.id);
+      if (answer.ok) setGatekeepers((current) => current.filter((item) => item.id !== gatekeeper.id));
+      else setError(answer.error);
+    });
+  }
+
+  function resetPassword(gatekeeper: Gatekeeper) {
+    setError(null);
+    const password = generatePassword();
+    startSaving(async () => {
+      const answer = await resetGatekeeperPasswordAction(gatekeeper.id, password);
+      if (answer.ok) setReset({ name: gatekeeper.full_name, email: gatekeeper.email, password });
+      else setError(answer.error);
+    });
+  }
 
   return (
     <div className="space-y-4">
+      {error && (
+        <p role="alert" className="rounded-2xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger">
+          {error}
+        </p>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-text-primary/70">
           {gatekeepers.filter((item) => item.status === "active").length} active of {gatekeepers.length} accounts
         </p>
         <AddGatekeeperDialog
-          organizerId={organizerId}
           events={assignableEvents}
           takenEmails={gatekeepers.map((item) => item.email.toLowerCase())}
           onCreate={(gatekeeper) => setGatekeepers((current) => [gatekeeper, ...current])}
@@ -84,7 +122,7 @@ export function GatekeeperManager({ organizerId, gatekeepers: initial, assignabl
                     {gatekeeper.event_ids.map((id) => eventTitles[id] ?? "Removed event").join(", ")}
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-text-primary/70">
-                    {gatekeeper.last_active_at ? formatDateTime(gatekeeper.last_active_at, TIME_ZONE) : "Never signed in"}
+                    {gatekeeper.last_login_at ? formatDateTime(gatekeeper.last_login_at, TIME_ZONE) : "Never signed in"}
                   </TableCell>
                   <TableCell>
                     <StatusBadge status={gatekeeper.status} />
@@ -97,31 +135,23 @@ export function GatekeeperManager({ organizerId, gatekeepers: initial, assignabl
                           size="icon"
                           hoverScale={1}
                           aria-label={`Actions for ${gatekeeper.full_name}`}
+                          disabled={pending}
                           className="rounded-full"
                         >
                           <Ellipsis aria-hidden="true" />
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="min-w-48 rounded-2xl p-1.5">
-                        <DropdownMenuItem
-                          onSelect={() =>
-                            setReset({ name: gatekeeper.full_name, email: gatekeeper.email, password: generatePassword() })
-                          }
-                        >
+                        <DropdownMenuItem onSelect={() => resetPassword(gatekeeper)}>
                           <KeyRound aria-hidden="true" />
                           Reset password
                         </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onSelect={() => update(gatekeeper.id, { status: gatekeeper.status === "active" ? "disabled" : "active" })}
-                        >
+                        <DropdownMenuItem onSelect={() => toggle(gatekeeper)}>
                           <Power aria-hidden="true" />
                           {gatekeeper.status === "active" ? "Turn off account" : "Turn on account"}
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
-                        <DropdownMenuItem
-                          variant="destructive"
-                          onSelect={() => setGatekeepers((current) => current.filter((item) => item.id !== gatekeeper.id))}
-                        >
+                        <DropdownMenuItem variant="destructive" onSelect={() => remove(gatekeeper)}>
                           <Trash2 aria-hidden="true" />
                           Remove
                         </DropdownMenuItem>

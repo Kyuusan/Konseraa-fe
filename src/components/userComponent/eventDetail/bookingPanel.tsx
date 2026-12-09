@@ -28,7 +28,7 @@ export function BookingPanel({ event, sessions }: BookingPanelProps) {
 
       {single ? (
         <p className="text-sm">
-          <span className="font-semibold">{single.name}</span>
+          <span className="font-semibold">{single.session_name}</span>
           <span className="block text-text-muted">
             {formatDate(single.start_at, timeZone)} · {formatTime(single.start_at, timeZone)}
           </span>
@@ -45,7 +45,7 @@ export function BookingPanel({ event, sessions }: BookingPanelProps) {
             <SelectContent>
               {sessions.map((session) => (
                 <SelectItem key={session.id} value={session.id}>
-                  {session.name} · {formatDate(session.start_at, timeZone)}
+                  {session.session_name} · {formatDate(session.start_at, timeZone)}
                 </SelectItem>
               ))}
             </SelectContent>

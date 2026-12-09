@@ -1,6 +1,5 @@
 import { notFound, redirect } from "next/navigation";
-import { getOrganizerEventDetail } from "@/__fixtures__/organizerEvents";
-import { getVenueLayout } from "@/__fixtures__/venueLayouts";
+import { getOrganizerEventDetail } from "@/lib/api/events";
 import { EventContentForm } from "@/components/organizerComponent/eventDetail/eventContentForm";
 import { EventFacts } from "@/components/organizerComponent/eventDetail/eventFacts";
 import { EventStats } from "@/components/organizerComponent/eventDetail/eventStats";
@@ -25,10 +24,10 @@ const ON_SALE = ["published", "ongoing", "completed"];
 export default async function Page({ params }: PageProps) {
   await requireApprovedOrganizer();
   const { slug } = await params;
-  const detail = getOrganizerEventDetail(slug);
+  const detail = await getOrganizerEventDetail(slug);
   if (!detail) notFound();
 
-  const { event, sessions, tiers } = detail;
+  const { event, sessions, tiers, layout } = detail;
   if (event.status === "draft") redirect(`/organizer/events/new?draft=${event.slug}`);
 
   const editable = EDITABLE.includes(event.status);
@@ -42,7 +41,7 @@ export default async function Page({ params }: PageProps) {
         description={
           <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <StatusBadge status={event.status} />
-            {formatDate(event.starts_at, event.venue.timezone)} · {event.venue.name}, {event.venue.city}
+            {event.starts_at ? formatDate(event.starts_at, event.venue.timezone) : "Date not set"} · {event.venue.name}, {event.venue.city}
           </span>
         }
         actions={
@@ -73,7 +72,7 @@ export default async function Page({ params }: PageProps) {
             <TierTable tiers={tiers} />
           </section>
           <VenueSeatMap
-            layout={getVenueLayout(event.venue.id)}
+            layout={layout}
             tiers={tiers}
             eventTitle={event.title}
             description="Built from the venue's sections. Buyers see it on the event and ticket pages."
@@ -81,7 +80,7 @@ export default async function Page({ params }: PageProps) {
         </div>
 
         <div className="space-y-6">
-          {editable && <EventContentForm bannerUrl={event.banner_url} description={event.description} />}
+          {editable && <EventContentForm eventId={event.id} bannerUrl={event.banner_url} description={event.description} />}
           <EventFacts
             event={event}
             showContent={!editable}

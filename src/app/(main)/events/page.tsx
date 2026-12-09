@@ -1,14 +1,14 @@
-import { EVENTS } from "@/__fixtures__/events";
 import { param } from "@/components/userComponent/checkout/checkoutParams";
 import { EventCatalog } from "@/components/userComponent/eventCatalog/eventCatalog";
 import { ALL_CITIES, DEFAULT_FILTERS } from "@/components/userComponent/eventCatalog/filterEvents";
 import { ButtonLink } from "@/components/userComponent/shared/buttonLink";
 import { PageHeader } from "@/components/userComponent/shared/pageHeader";
+import { getCatalogEvents } from "@/lib/api/catalog";
 
 type PageProps = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 export default async function Page({ searchParams }: PageProps) {
-  const events = EVENTS.filter((event) => event.status === "published");
+  const events = await getCatalogEvents();
   const cities = [...new Set(events.map((event) => event.venue.city))].toSorted();
   const genres = [...new Set(events.flatMap((event) => event.categories))].toSorted();
 

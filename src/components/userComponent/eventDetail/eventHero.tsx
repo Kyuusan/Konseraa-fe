@@ -1,6 +1,6 @@
 import Image from "next/image";
 import { Badge } from "@/components/ui/badge";
-import { formatDate, formatTime } from "@/lib/format";
+import { formatDate, formatNumber, formatTime } from "@/lib/format";
 import type { ConcertEvent } from "@/types/event";
 import { FavoriteButton } from "../shared/favoriteButton";
 import { StatusBadge } from "../shared/statusBadge";
@@ -8,7 +8,7 @@ import { StatusBadge } from "../shared/statusBadge";
 const mapsUrl = (event: ConcertEvent) =>
   `https://www.google.com/maps/search/?api=1&query=${event.venue.latitude},${event.venue.longitude}`;
 
-export function EventHero({ event }: { event: ConcertEvent }) {
+export function EventHero({ event, organizerName }: { event: ConcertEvent; organizerName: string }) {
   return (
     <header className="space-y-6">
       <div className="relative aspect-video overflow-hidden rounded-[20px] bg-bg-surface sm:aspect-21/9">
@@ -26,7 +26,7 @@ export function EventHero({ event }: { event: ConcertEvent }) {
           <h1 className="font-heading text-4xl leading-[1.05] font-bold tracking-tight sm:text-5xl">{event.title}</h1>
           <FavoriteButton eventId={event.id} eventTitle={event.title} variant="pill" />
         </div>
-        <dl className="grid gap-4 text-sm sm:grid-cols-2">
+        <dl className="grid gap-4 text-sm sm:grid-cols-3">
           <div>
             <dt className="text-xs font-semibold tracking-widest text-text-muted uppercase">Date</dt>
             <dd className="mt-1">
@@ -45,6 +45,17 @@ export function EventHero({ event }: { event: ConcertEvent }) {
               >
                 View on Maps
               </a>
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs font-semibold tracking-widest text-text-muted uppercase">Organizer</dt>
+            <dd className="mt-1">
+              {organizerName}
+              <span className="block text-text-primary/70">
+                {event.organizer_rating === null
+                  ? "No reviews yet"
+                  : `${event.organizer_rating.toFixed(1)} / 5 from ${formatNumber(event.organizer_review_count)} ${event.organizer_review_count === 1 ? "review" : "reviews"}`}
+              </span>
             </dd>
           </div>
         </dl>

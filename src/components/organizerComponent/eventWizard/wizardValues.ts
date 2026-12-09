@@ -44,6 +44,9 @@ export const emptyTier = (): EventTierForm => ({
   quota: "",
   max_per_transaction: "4",
   section_key: "",
+  allow_reentry: false,
+  sale_start: "",
+  sale_end: "",
 });
 
 export const emptySection = (): EventSectionForm => ({
@@ -128,14 +131,15 @@ function sectionsFromLayout(layout: VenueLayout): EventSectionForm[] {
 }
 
 /**
- * Prefills the wizard from a draft or a rejected event. The fixtures have no
- * address or permit, so those start empty; missing sessions/tiers get one blank row.
+ * Prefills the wizard from a draft or a rejected event. The permit is private, so it
+ * is uploaded again; missing sessions/tiers get one blank row.
  */
 export function valuesFromDraft(
   event: OrganizerEvent,
   sessions: EventSession[] = [],
   tiers: TicketTier[] = [],
   layout: VenueLayout = { sections: [], seats: [] },
+  address = "",
 ): EventWizardValues {
   const { timezone } = event.venue;
   const empty = emptyValues();
@@ -152,6 +156,7 @@ export function valuesFromDraft(
       name: event.venue.name,
       type: event.venue.type,
       city: event.venue.city,
+      address,
       timezone,
       capacity: String(event.venue.total_capacity),
     },
@@ -160,13 +165,15 @@ export function valuesFromDraft(
       sessions.length > 0
         ? sessions.map((session) => ({
             key: session.id,
-            name: session.name,
+            name: session.session_name,
             date: datePart(session.start_at, timezone),
             start: timePart(session.start_at, timezone),
             end: timePart(session.end_at, timezone),
             lineup: session.artists.map((artist) => artist.name).join(", "),
           }))
-        : [{ ...emptySession(), name: "Main show", date: datePart(event.starts_at, timezone), start: timePart(event.starts_at, timezone) }],
+        : event.starts_at
+          ? [{ ...emptySession(), name: "Main show", date: datePart(event.starts_at, timezone), start: timePart(event.starts_at, timezone) }]
+          : [{ ...emptySession(), name: "Main show" }],
     tiers:
       tiers.length > 0
         ? tiers.map((tier) => ({
@@ -177,6 +184,9 @@ export function valuesFromDraft(
             quota: String(tier.available_quota),
             max_per_transaction: String(tier.max_per_transaction),
             section_key: tier.venue_section_id ?? "",
+            allow_reentry: tier.allow_reentry,
+            sale_start: tier.sale_start_at ? `${datePart(tier.sale_start_at, timezone)}T${timePart(tier.sale_start_at, timezone)}` : "",
+            sale_end: tier.sale_end_at ? `${datePart(tier.sale_end_at, timezone)}T${timePart(tier.sale_end_at, timezone)}` : "",
           }))
         : empty.tiers,
   };

@@ -85,6 +85,14 @@ export const EventTierFormSchema = z.object({
     .max(MAX_TICKETS_PER_TRANSACTION, `At most ${MAX_TICKETS_PER_TRANSACTION} per transaction.`),
   /** Key of the area (venue section) this tier admits to; "" for none. */
   section_key: z.string(),
+  /** Gate lets the holder in again after the first scan (ticket_tiers.allow_reentry). */
+  allow_reentry: z.boolean(),
+  /** Optional sale window, "YYYY-MM-DDTHH:mm" in the venue's time zone; "" for none. */
+  sale_start: z.string(),
+  sale_end: z.string(),
+}).refine((tier) => tier.sale_start === "" || tier.sale_end === "" || tier.sale_end > tier.sale_start, {
+  message: "Sales must close after they open.",
+  path: ["sale_end"],
 });
 
 export const EventSessionsFormSchema = z.array(EventSessionFormSchema).min(1, "Add at least one session.");

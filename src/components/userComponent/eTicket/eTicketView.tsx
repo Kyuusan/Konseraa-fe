@@ -1,20 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import QRCode from "react-qr-code";
+import { ticketQrAction } from "@/app/(main)/tickets/actions";
 import { Button } from "@/components/animate-ui/components/buttons/button";
 import { Progress } from "@/components/animate-ui/components/radix/progress";
 import { useNow } from "@/hooks/use-now";
 import { QR_REFRESH_SECONDS, TRANSFER_LOCK_HOURS } from "@/lib/constants";
 import { formatDate, formatDateTime, formatTime } from "@/lib/format";
-import type { Ticket } from "@/types/ticket";
+import type { Ticket, TicketQr } from "@/types/ticket";
 import { Perforation } from "../shared/perforation";
 import { StatusBadge } from "../shared/statusBadge";
 import { ButtonLink } from "../shared/buttonLink";
 import { TicketCard } from "../shared/ticketCard";
 import { TransferDialog } from "./transferDialog";
 
-const HOUR_MS = 60 * 60 * 1000;
 
 function Watermark({ text }: { text: string }) {
   return (
@@ -30,16 +30,35 @@ function Watermark({ text }: { text: string }) {
   );
 }
 
-export function ETicketView({ ticket, qrToken, ownerEmail }: { ticket: Ticket; qrToken: string; ownerEmail: string }) {
+interface ETicketViewProps {
+  ticket: Ticket;
+  /** The first QR payload, read with the page; later ones come from the backend as each expires. */
+  initialQr: TicketQr | null;
+  ownerEmail: string;
+}
+
+export function ETicketView({ ticket, initialQr, ownerEmail }: ETicketViewProps) {
   const now = useNow();
-  // Set after a transfer in this visit; the API would return the ticket as "transferred".
+  // Set after a transfer in this visit, before the page reloads the ticket.
   const [transferredTo, setTransferredTo] = useState<string | null>(null);
+  const [qr, setQr] = useState(initialQr);
   const status = transferredTo ? "transferred" : ticket.status;
   const timeZone = ticket.venue_timezone;
-  const usable = status === "issued";
-  const elapsed = now === null ? 0 : Math.floor(now / 1000) % QR_REFRESH_SECONDS;
-  const transferLocked =
-    now !== null && new Date(ticket.session_start_at).getTime() - now < TRANSFER_LOCK_HOURS * HOUR_MS;
+  const usable = status === "issued" && !ticket.on_hold;
+  const secondsLeft = qr && now !== null ? Math.max(0, Math.ceil((Date.parse(qr.refresh_at) - now) / 1000)) : 0;
+  const elapsed = QR_REFRESH_SECONDS - Math.min(secondsLeft, QR_REFRESH_SECONDS);
+  const transferLocked = ticket.transfer_locked;
+
+  // Fetch the next payload when this one is due; retry in a few seconds if it fails.
+  useEffect(() => {
+    if (!usable) return;
+    const due = qr ? Math.max(Date.parse(qr.refresh_at) - Date.now(), 0) : 0;
+    const timer = setTimeout(async () => {
+      const next = await ticketQrAction(ticket.id);
+      setQr((current) => next ?? (current ? { ...current, refresh_at: new Date(Date.now() + 5000).toISOString() } : null));
+    }, due);
+    return () => clearTimeout(timer);
+  }, [qr, usable, ticket.id]);
 
   return (
     <TicketCard className="mx-auto max-w-md">
@@ -57,22 +76,32 @@ export function ETicketView({ ticket, qrToken, ownerEmail }: { ticket: Ticket; q
 
       <div className="relative p-6">
         {/* Watermark sits behind the QR box, never on top of it (rules §9.6). */}
-        {now !== null && <Watermark text={`${ticket.holder_name} · ${formatDateTime(new Date(now).toISOString(), timeZone)}`} />}
+        {now !== null && (
+          <Watermark
+            text={`${ticket.holder_name} · ${ticket.watermark_hash.slice(0, 8)} · ${formatDateTime(new Date(now).toISOString(), timeZone)}`}
+          />
+        )}
         {usable ? (
           <div className="relative flex flex-col items-center gap-4">
             <div className="rounded-2xl bg-text-primary p-5 text-bg-base">
-              <QRCode value={qrToken} size={220} fgColor="currentColor" bgColor="transparent" />
+              {qr ? (
+                <QRCode value={qr.token} size={220} fgColor="currentColor" bgColor="transparent" />
+              ) : (
+                <p className="flex size-55 items-center justify-center text-center text-sm">Loading the code…</p>
+              )}
             </div>
             <div className="w-full max-w-60 space-y-2 text-center">
               <Progress value={(elapsed / QR_REFRESH_SECONDS) * 100} className="h-1" />
               <p className="text-xs text-text-muted" aria-live="off">
-                Code refreshes in {QR_REFRESH_SECONDS - elapsed}s · screenshots won&apos;t work at the gate
+                Code refreshes in {secondsLeft}s · screenshots won&apos;t work at the gate
               </p>
             </div>
           </div>
         ) : (
           <p className="relative py-10 text-center text-sm text-text-muted">
-            {transferredTo ? (
+            {status === "issued" && ticket.on_hold ? (
+              "On hold while your refund request is reviewed. The code comes back if it is rejected."
+            ) : transferredTo ? (
               <>
                 Sent to <span className="font-semibold text-text-primary">{transferredTo}</span>. It is in their account now,
                 and this QR code no longer works.

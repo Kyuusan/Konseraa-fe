@@ -1,51 +1,67 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import type { SubmitEvent } from "react";
-import { clearDemoCookie, DEMO_GATEKEEPER_COOKIE, writeDemoCookie } from "@/__fixtures__/demoState";
-import { findGatekeeperByEmail } from "@/__fixtures__/gatekeepers";
+import { type SubmitEvent, startTransition, useActionState } from "react";
+import { loginAction } from "./actions";
 import {
   AuthHeading,
   CheckboxLine,
   FieldBox,
-  SocialButtons,
+  FormMessage,
   OrDivider,
   PasswordField,
+  SocialButtons,
   SubmitButton,
 } from "./authUi";
 
-export default function LoginPage() {
-  const router = useRouter();
+type LoginPageProps = {
+  /** Set after email verification, so the first sign-in explains itself. */
+  verified?: boolean;
+  email?: string;
+  /** Where to go after signing in (same-site paths only; checked again on the server). */
+  next?: string;
+  /** Set by the Google sign-in route when it sends the visitor back here. */
+  error?: string;
+};
 
-  // Demo only: one login for every role. The real API returns the roles; here a
-  // gatekeeper fixture email opens the gate area and anything else the customer app.
+const GOOGLE_ERRORS: Record<string, string> = {
+  google_unavailable: "Google sign-in is not set up yet. Sign in with your email instead.",
+  google_cancelled: "Google sign-in was cancelled.",
+  google_blocked: "This account can't sign in. Contact support.",
+  google_failed: "We couldn't sign you in with Google. Try again.",
+};
+
+export default function LoginPage({ verified, email, next, error }: LoginPageProps) {
+  const googleError = error ? GOOGLE_ERRORS[error] : undefined;
+  const [state, submit, pending] = useActionState(loginAction, undefined);
+
+  // Submitting by hand (not `<form action>`) keeps the email typed when the backend refuses it.
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    const identifier = String(new FormData(event.currentTarget).get("identifier") ?? "");
-    const gatekeeper = findGatekeeperByEmail(identifier);
-    if (gatekeeper?.status === "active") {
-      writeDemoCookie(DEMO_GATEKEEPER_COOKIE, gatekeeper.id);
-      router.push("/gate");
-    } else {
-      clearDemoCookie(DEMO_GATEKEEPER_COOKIE);
-      router.push("/home");
-    }
-    router.refresh();
+    const formData = new FormData(event.currentTarget);
+    startTransition(() => submit(formData));
   }
 
   return (
     <>
       <AuthHeading title="Welcome back" subtitle="Your next show is waiting" />
-      <SocialButtons />
+      <SocialButtons next={next} />
       <OrDivider />
 
       <form onSubmit={handleSubmit} className="space-y-4">
+        {(state?.error ?? googleError) ? (
+          <FormMessage tone="error">{state?.error ?? googleError}</FormMessage>
+        ) : (
+          verified && <FormMessage tone="notice">Your email is verified. Sign in to finish setting up your account.</FormMessage>
+        )}
+        {next && <input type="hidden" name="next" value={next} />}
         <FieldBox
-          name="identifier"
-          label="Email or phone"
+          name="email"
+          type="email"
+          label="Email"
           placeholder="you@example.com"
           autoComplete="username"
+          defaultValue={email}
           required
         />
         <PasswordField
@@ -61,7 +77,7 @@ export default function LoginPage() {
             Forgot password?
           </Link>
         </div>
-        <SubmitButton>Sign in</SubmitButton>
+        <SubmitButton disabled={pending}>{pending ? "Signing in…" : "Sign in"}</SubmitButton>
       </form>
 
       <p className="mt-6 text-center text-sm text-text-muted">

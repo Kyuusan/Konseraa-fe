@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { decideEventAction } from "@/app/admin/(panel)/actions";
 import { Button } from "@/components/animate-ui/components/buttons/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/tableBase";
 import { VenueSeatMap } from "@/components/userComponent/shared/venueSeatMap";
@@ -40,12 +41,20 @@ export function EventReviews({ items, initialOpenId }: { items: AdminEventReview
       emptyWaiting="No events are waiting for review."
       sheetTitle={(item) => item.title}
       sheetDescription={(item) => `${item.organizer_name} · submitted ${submitted(item.submitted_at)}`}
-      applyDecision={(item, decision, decidedAt) => ({
-        ...item,
-        status: decision.approved ? ("approved" as const) : ("rejected" as const),
-        rejection_reason: decision.approved ? null : decision.rejection_reason,
-        decided_at: decidedAt,
-      })}
+      submitDecision={async (item, decision) => {
+        const answer = await decideEventAction(item.event_id, decision);
+        if (!answer.ok) return answer;
+        const status: AdminEventReview["status"] = decision.approved ? "approved" : "rejected";
+        return {
+          ok: true,
+          item: {
+            ...item,
+            status,
+            rejection_reason: decision.approved ? null : decision.rejection_reason,
+            decided_at: new Date().toISOString(),
+          },
+        };
+      }}
       renderTable={(rows, open) => (
         <div className="overflow-hidden rounded-[20px] bg-bg-surface">
           <Table className="min-w-200">
@@ -134,7 +143,7 @@ export function EventReviews({ items, initialOpenId }: { items: AdminEventReview
                 {review.sessions.map((session) => (
                   <li key={session.id} className="flex justify-between gap-4 py-3">
                     <span className="min-w-0">
-                      <span className="block font-semibold">{session.name}</span>
+                      <span className="block font-semibold">{session.session_name}</span>
                       <span className="block truncate text-text-primary/70">{session.artists.map((artist) => artist.name).join(", ")}</span>
                     </span>
                     <span className="shrink-0 text-right">
@@ -158,7 +167,7 @@ export function EventReviews({ items, initialOpenId }: { items: AdminEventReview
             </ReviewSection>
 
             <ReviewSection title="Permit and seat map">
-              <DocumentChip label="Crowd permit" file={review.permit} />
+              <DocumentChip label="Crowd permit" url={review.permit_url ?? undefined} />
               {review.layout.sections.length > 0 ? (
                 <VenueSeatMap
                   layout={review.layout}

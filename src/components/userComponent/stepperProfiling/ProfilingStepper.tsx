@@ -3,7 +3,8 @@
 import { AnimatePresence, motion } from "motion/react";
 import { MapPin, Music } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import { saveProfilingAction } from "@/components/accountComponent/actions";
 import { DomicileStep, type Domicile } from "./domicileStep/DomicileStep";
 import { FavoritesStep } from "./favoritesStep/FavoritesStep";
 import { StepIndicator, type ProfilingStep } from "./stepIndicator/StepIndicator";
@@ -32,6 +33,8 @@ export function ProfilingStepper() {
   const [domicile, setDomicile] = useState<Domicile>({ country: "", province: "", city: "" });
   const [genres, setGenres] = useState<string[]>([]);
   const [artists, setArtists] = useState<string[]>([]);
+  const [error, setError] = useState<string>();
+  const [pending, startSaving] = useTransition();
 
   const step = STEPS[activeStep];
   const canContinue =
@@ -40,9 +43,14 @@ export function ProfilingStepper() {
       : genres.length > 0 && artists.length > 0;
 
   function handleNext() {
-    if (!canContinue) return;
+    if (!canContinue || pending) return;
     if (activeStep === STEPS.length - 1) {
-      router.push("/home");
+      setError(undefined);
+      startSaving(async () => {
+        const answer = await saveProfilingAction({ ...domicile, genres, artists });
+        if (answer.ok) router.push("/home");
+        else setError(answer.error ?? "We couldn't save your choices. Try again.");
+      });
       return;
     }
     setActiveStep((current) => current + 1);
@@ -88,6 +96,12 @@ export function ProfilingStepper() {
       </AnimatePresence>
 
       <div className="h-px bg-border" />
+
+      {error && (
+        <p role="alert" className="text-sm text-danger">
+          {error}
+        </p>
+      )}
 
       <StepNavigation
         activeStep={activeStep}

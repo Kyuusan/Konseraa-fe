@@ -11,7 +11,7 @@ export function SessionList({ sessions, timeZone }: { sessions: EventSession[]; 
       {sessions.map((session) => (
         <li key={session.id} className="grid gap-2 p-5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-6">
           <div className="min-w-0 space-y-1">
-            <p className="font-heading text-lg font-semibold">{session.name}</p>
+            <p className="font-heading text-lg font-semibold">{session.session_name}</p>
             <p className="truncate text-sm text-text-primary/70">
               {session.artists.map((artist) => artist.name).join(", ")}
             </p>

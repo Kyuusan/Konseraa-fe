@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import { forceRefundAction, schedulePayoutAction } from "@/app/admin/(panel)/actions";
 import { Button } from "@/components/animate-ui/components/buttons/button";
 import {
   Dialog,
@@ -14,14 +15,13 @@ import { OptionSelect } from "@/components/organizerComponent/shared/optionSelec
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/tableBase";
 import { EmptyState } from "@/components/userComponent/shared/emptyState";
-import { StatusBadge } from "@/components/userComponent/shared/statusBadge";
-import { formatDateTime, formatPrice } from "@/lib/format";
+import { formatPrice } from "@/lib/format";
 import { type AdminPayout, type AdminTransaction, ForceRefundSchema, type PayoutCandidate } from "@/types/admin";
 import type { BookingStatus } from "@/types/booking";
 import { TransactionsTable } from "../dashboard/moneyTables";
-import { ADMIN_TIME_ZONE } from "../dashboard/reviewQueueCard";
+import { PayoutSection, payoutDay as day } from "./payoutSection";
+import { PayoutStatusDialog } from "./payoutStatusDialog";
 
 const STATUS_FILTERS: { value: string; label: string; statuses: BookingStatus[] | null }[] = [
   { value: "all", label: "Any status", statuses: null },
@@ -33,7 +33,6 @@ const STATUS_FILTERS: { value: string; label: string; statuses: BookingStatus[] 
 
 /** Payouts go out 3 days after the event ends (PRD §9.2). */
 const PAYOUT_DELAY_DAYS = 3;
-const day = (iso: string) => formatDateTime(iso, ADMIN_TIME_ZONE, { day: "numeric", month: "short", year: "numeric" });
 
 interface FinanceViewProps {
   transactions: AdminTransaction[];
@@ -51,6 +50,9 @@ export function FinanceView({ transactions: initialTransactions, payouts: initia
   const [payouts, setPayouts] = useState(initialPayouts);
   const [candidates, setCandidates] = useState(initialCandidates);
   const [confirming, setConfirming] = useState<PayoutCandidate | null>(null);
+  const [scheduleError, setScheduleError] = useState<string>();
+  const [updating, setUpdating] = useState<AdminPayout | null>(null);
+  const [pending, startSaving] = useTransition();
 
   const statuses = STATUS_FILTERS.find((item) => item.value === status)?.statuses ?? null;
   const query = search.trim().toLowerCase();
@@ -69,7 +71,7 @@ export function FinanceView({ transactions: initialTransactions, payouts: initia
     setRefundError(undefined);
   }
 
-  // Stands in for an admin refund (refunds row, processed_by = admin); lasts until reload.
+  // POST /admin/bookings/{id}/refund: the backend refunds through the payment gateway and logs the reason.
   function confirmRefund() {
     if (!refunding) return;
     const result = ForceRefundSchema.safeParse({ reason: refundReason });
@@ -77,32 +79,33 @@ export function FinanceView({ transactions: initialTransactions, payouts: initia
       setRefundError(result.error.issues[0]?.message);
       return;
     }
-    setTransactions((list) =>
-      list.map((item) => (item.booking_code === refunding.booking_code ? { ...item, status: "refunded" } : item)),
-    );
-    setRefunding(null);
+    const target = refunding;
+    startSaving(async () => {
+      const answer = await forceRefundAction(target.booking_id, result.data.reason);
+      if (!answer.ok) {
+        setRefundError(answer.error);
+        return;
+      }
+      setTransactions((list) =>
+        list.map((item) => (item.booking_id === target.booking_id ? { ...item, status: "refunded", can_force_refund: false } : item)),
+      );
+      setRefunding(null);
+    });
   }
 
-  // Stands in for POST /admin/payouts { organizer_id, event_id }; lasts until reload.
+  // POST /admin/payouts { event_id }: the backend works out the amounts and the date (H+3).
   function schedule(candidate: PayoutCandidate) {
-    const scheduledAt = new Date(Date.parse(candidate.event_ended_at) + PAYOUT_DELAY_DAYS * 24 * 60 * 60 * 1000).toISOString();
-    setPayouts((list) => [
-      {
-        id: crypto.randomUUID(),
-        organizer_name: candidate.organizer_name,
-        event_title: candidate.event_title,
-        gross_amount: candidate.gross_amount,
-        commission_amount: candidate.commission_amount,
-        net_amount: candidate.net_amount,
-        status: "scheduled",
-        scheduled_at: scheduledAt,
-        paid_at: null,
-        bank_reference: null,
-      },
-      ...list,
-    ]);
-    setCandidates((list) => list.filter((item) => item.event_id !== candidate.event_id));
-    setConfirming(null);
+    setScheduleError(undefined);
+    startSaving(async () => {
+      const answer = await schedulePayoutAction(candidate.event_id);
+      if (!answer.ok) {
+        setScheduleError(answer.error);
+        return;
+      }
+      setPayouts((list) => [answer.data, ...list]);
+      setCandidates((list) => list.filter((item) => item.event_id !== candidate.event_id));
+      setConfirming(null);
+    });
   }
 
   return (
@@ -142,7 +145,7 @@ export function FinanceView({ transactions: initialTransactions, payouts: initia
             <div>
               <h2 id="ready-heading" className="font-heading text-xl font-semibold">Ready to schedule</h2>
               <p className="text-sm text-text-primary/70">
-                Events that ended without a payout. Paid out {PAYOUT_DELAY_DAYS} days after the event, minus the commission.
+                Events that ended without a payout. Paid out {PAYOUT_DELAY_DAYS} days after the event; buyers already paid the platform fee on top.
               </p>
             </div>
             {candidates.length === 0 ? (
@@ -161,7 +164,7 @@ export function FinanceView({ transactions: initialTransactions, payouts: initia
                       <p className="text-right text-sm">
                         <span className="block font-heading text-xl font-bold">{formatPrice(candidate.net_amount)}</span>
                         <span className="text-text-primary/70">
-                          after {candidate.commission_rate_percent}% commission
+                          to the organizer · {candidate.commission_rate_percent}% fee paid by buyers
                         </span>
                       </p>
                       <Button hoverScale={1.02} onClick={() => setConfirming(candidate)} className="rounded-full font-semibold">
@@ -174,7 +177,7 @@ export function FinanceView({ transactions: initialTransactions, payouts: initia
             )}
           </section>
 
-          <PayoutSection id="open-heading" title="Scheduled" payouts={open} empty="No payouts waiting." />
+          <PayoutSection id="open-heading" title="Scheduled" payouts={open} empty="No payouts waiting." onUpdate={setUpdating} />
           <PayoutSection id="paid-heading" title="Paid" payouts={paid} empty="No payouts sent yet." />
         </TabsContent>
       </TabsContents>
@@ -212,8 +215,13 @@ export function FinanceView({ transactions: initialTransactions, payouts: initia
                 <Button variant="ghost" hoverScale={1} onClick={() => setRefunding(null)} className="rounded-full">
                   Cancel
                 </Button>
-                <Button hoverScale={1} onClick={confirmRefund} className="rounded-full bg-danger font-semibold text-bg-base hover:bg-danger/90">
-                  Refund in full
+                <Button
+                  hoverScale={1}
+                  disabled={pending}
+                  onClick={confirmRefund}
+                  className="rounded-full bg-danger font-semibold text-bg-base hover:bg-danger/90"
+                >
+                  {pending ? "Refunding…" : "Refund in full"}
                 </Button>
               </div>
             </>
@@ -237,73 +245,41 @@ export function FinanceView({ transactions: initialTransactions, payouts: initia
                   <dd className="font-medium tabular-nums">{formatPrice(confirming.gross_amount)}</dd>
                 </div>
                 <div className="flex justify-between gap-4 py-3">
-                  <dt className="text-text-primary/70">Commission ({confirming.commission_rate_percent}%)</dt>
-                  <dd className="font-medium tabular-nums">−{formatPrice(confirming.commission_amount)}</dd>
+                  <dt className="text-text-primary/70">Platform fee, paid by buyers ({confirming.commission_rate_percent}%)</dt>
+                  <dd className="font-medium tabular-nums">{formatPrice(confirming.commission_amount)}</dd>
                 </div>
                 <div className="flex justify-between gap-4 py-3">
                   <dt className="font-semibold">Organizer receives</dt>
                   <dd className="font-heading text-lg font-bold tabular-nums">{formatPrice(confirming.net_amount)}</dd>
                 </div>
               </dl>
+              {scheduleError && (
+                <p role="alert" className="text-sm text-danger">
+                  {scheduleError}
+                </p>
+              )}
               <div className="flex justify-end gap-2">
                 <Button variant="ghost" hoverScale={1} onClick={() => setConfirming(null)} className="rounded-full">
                   Cancel
                 </Button>
-                <Button hoverScale={1.02} onClick={() => schedule(confirming)} className="rounded-full font-semibold">
-                  Schedule
+                <Button hoverScale={1.02} disabled={pending} onClick={() => schedule(confirming)} className="rounded-full font-semibold">
+                  {pending ? "Scheduling…" : "Schedule"}
                 </Button>
               </div>
             </>
           )}
         </DialogContent>
       </Dialog>
+
+      <PayoutStatusDialog
+        payout={updating}
+        onClose={() => setUpdating(null)}
+        onSaved={(saved) => {
+          setPayouts((list) => list.map((item) => (item.id === saved.id ? saved : item)));
+          setUpdating(null);
+        }}
+      />
     </Tabs>
   );
 }
 
-function PayoutSection({ id, title, payouts, empty }: { id: string; title: string; payouts: AdminPayout[]; empty: string }) {
-  return (
-    <section aria-labelledby={id} className="space-y-3">
-      <h2 id={id} className="font-heading text-xl font-semibold">
-        {title}
-      </h2>
-      {payouts.length === 0 ? (
-        <p className="rounded-[20px] bg-bg-surface p-5 text-sm text-text-primary/70">{empty}</p>
-      ) : (
-        <div className="overflow-hidden rounded-[20px] bg-bg-surface">
-          <Table className="min-w-220">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Organizer</TableHead>
-                <TableHead className="text-right">Gross</TableHead>
-                <TableHead className="text-right">Commission</TableHead>
-                <TableHead className="text-right">Net</TableHead>
-                <TableHead>Date</TableHead>
-                <TableHead>Bank reference</TableHead>
-                <TableHead>Status</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {payouts.map((payout) => (
-                <TableRow key={payout.id}>
-                  <TableCell>
-                    <p className="font-semibold">{payout.organizer_name}</p>
-                    <p className="max-w-56 truncate text-xs text-text-primary/70">{payout.event_title}</p>
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">{formatPrice(payout.gross_amount)}</TableCell>
-                  <TableCell className="text-right tabular-nums text-text-primary/80">{formatPrice(payout.commission_amount)}</TableCell>
-                  <TableCell className="text-right font-semibold tabular-nums">{formatPrice(payout.net_amount)}</TableCell>
-                  <TableCell className="whitespace-nowrap text-text-primary/80">{day(payout.paid_at ?? payout.scheduled_at)}</TableCell>
-                  <TableCell className="font-mono text-xs text-text-primary/70">{payout.bank_reference ?? "—"}</TableCell>
-                  <TableCell>
-                    <StatusBadge status={payout.status} />
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      )}
-    </section>
-  );
-}

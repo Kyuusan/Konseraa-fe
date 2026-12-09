@@ -1,5 +1,90 @@
 # memory.md — Handoff untuk Agent Berikutnya · Konsera Frontend
 
+## Fitur PRD yang tersisa — 9 Desember 2026 (paling baru)
+
+Semua fitur PRD non-mobile dibuat, kecuali yang sengaja tidak dibuat (lihat bawah). Panduan uji manual: `docs/panduan-testing-manual.md` (repo frontend).
+
+- **Migrasi 000015** (`community_and_settings`) sudah di Aiven: `ticket_tiers.allow_reentry`, tabel `event_questions`, `content_reports`, `system_settings` (maintenance). DB sekarang versi 15. Backup JSON sebelum migrasi di scratchpad sesi.
+- **Login Google** (Apple dihapus, keputusan user): BE `GET /auth/google/url?state=`, `POST /auth/google {code}`; env `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URL` (tanpa itu: 503 "not set up"). FE route `app/auth/google/route.ts` + `callback/route.ts` (state cookie, `timingSafeEqual`).
+- **Q&A per event**: tab "Q&A" di halaman event (`?tab=qa`), `components/userComponent/community/*`. Jawaban organizer diberi label. Notifikasi in-app ke organizer (pertanyaan baru) dan penanya (jawaban baru).
+- **Laporan**: `ReportDialog` di review, post Q&A, event, dan kartu order (keluhan pesanan). Admin: `/admin/reports` (resolve + sembunyikan / dismiss).
+- **Admin System** `/admin/system`: maintenance mode (BE middleware 503 untuk non-admin; FE `lib/maintenanceGate.ts` di `proxy.ts` me-rewrite ke `/maintenance`, cek tiap 15 dtk) + biaya platform (commission_settings: global/organizer/event; event > organizer > global; default 0).
+- **Audit log** `/admin/audit-log`: middleware BE mencatat semua tulis admin + login staf.
+- **Reminder email** (worker BE tiap 5 menit): konfirmasi pembayaran, pengingat bayar (10–20 menit sebelum hold habis), pengingat H-3 & H-1 (in-app + email bila `notify_email`). Preferensi notifikasi FE kini hanya "Show reminders by email" (push/SMS tidak dipakai, keputusan user).
+- **Jendela penjualan tier** (BE menolak cart di luar window, 409) + **multi-entry pass** (`allow_reentry`; gate menerima scan ulang). Wizard organizer punya field "Sales open/close" dan switch "Multi-entry pass".
+- **Rating organizer**: di kartu event, hero event, filter katalog "Organizer rating" (client-side).
+- **Prediksi kehadiran**: kartu "Attendance forecast" di `/organizer/analytics`.
+- **Sengaja tidak dibuat**: mobile, push notification & SMS, login Apple, WebSocket, pilih kursi ala bioskop, partial refund, kartu kredit & paylater + webhook ngrok (fase payment nanti), infra produksi (Redis, PgBouncer, CDN, K8s, enkripsi PII, CSP).
+
+## Consume API — 7 Desember 2026
+
+Auth, akun/profil, organizer, gatekeeper, admin, dan notifikasi sudah memanggil backend. `tsc`, `eslint`, `next build` bersih.
+
+- **Database Aiven sudah dimigrasi ke versi 13** (7 Des 2026, atas pilihan user). Sebelumnya `schema_migrations` = 1 dan `dirty`; semua objek migrasi 1 terbukti lengkap, isi data hampir kosong (1 user). Migrasi 2–13 diuji dulu dalam transaksi yang di-rollback, lalu dijalankan dalam satu transaksi. Backup JSON data lama disimpan di luar repo. Backend jalan normal dengan `.env` aslinya (`go run cmd/api/main.go`, port 8080).
+- Kategori, event, dan akun admin/organizer belum ada di database; perlu dibuat untuk menguji.
+- **Lapisan API**: `src/lib/api/*` (server-only, satu modul per domain) + Server Actions di `actions.ts` dekat halaman. `client.ts` mendukung multipart (`form`) dan 204.
+- **Sesi**: cookie httpOnly `konsera-session` (access 15 menit) + `konsera-refresh`. `src/proxy.ts` me-refresh token sebelum render (refresh token berotasi; satu refresh dibagi untuk request paralel) dan mengalihkan halaman yang butuh login ke `/login?next=`. `getMe()` (`lib/auth/currentUser.ts`) = `GET /users/me`, dipakai semua guard. Logout = Server Action (`lib/auth/logout.ts`); item menu memakai sentinel `LOGOUT_HREF`.
+- **Dokumen privat** (KTP/NIB/izin): `app/private-documents/[id]/route.ts` meneruskan token user ke backend. URL backend `/private-documents/{id}` langsung bisa dibuka di FE.
+- **Wizard event**: `organizer/events/new/actions.ts` merangkai venue → area/kursi → event → artwork → izin → sesi + line-up → tier + kuota per sesi → submit. Draft/rejected disimpan ulang di tempat (sesi, tier, area diganti). Gagal di tengah → event tetap draft, `eventId` dikembalikan untuk retry.
+- **Copy biaya platform** dibetulkan: fee dibayar pembeli di atas harga tiket, bukan dipotong dari organizer.
+- Fixture yang sudah diganti dihapus (cadangan sementara ada di scratchpad sesi). Sisa fixture = alur pembeli: `events`, `checkout`, `orders`, `tickets`, `reviews`, `venueLayouts`, `session` (hanya saved), `demoState` (hanya favorit).
+
+**Celah backend** — ditutup 7 Des atas permintaan user (branch `feat/frontend-alignment`, belum di-commit; Swagger belum di-generate ulang):
+1. `/admin/reviews` → `models.AdminReview` dengan `author_name`, `event_title`, `event_slug`.
+2. `RefundReview.venue_timezone` (join `venues`).
+3. `/users/me` → `gatekeeper_for` (organizer tempat gatekeeper bertugas).
+4. Migrasi `000014`: `user_preferences.favorite_artists TEXT[]`; `PUT /users/me/preferences` menerima `favorite_artists` (dihilangkan = tidak berubah). Profiling FE menyimpannya. Aiven sekarang versi 14.
+
+Masih terbuka:
+- Check-in hanya menerima token QR bertanda tangan; kode tiket yang diketik manual selalu `invalid`. Menerima kode manual melemahkan QR dinamis → perlu keputusan user.
+- Payout (7 Des, selesai): organizer menambah/mengganti rekening lewat dialog di kartu "Paid to" (`components/organizerComponent/payouts/payoutAccountDialog.tsx`, action `app/(main)/organizer/payouts/actions.ts`; nomor lengkap selalu diketik ulang, halaman hanya menampilkan 4 digit terakhir). Admin mengubah status payout lewat tombol "Update" di tabel Scheduled (`components/adminComponent/finance/payoutStatusDialog.tsx`, `updatePayoutAction`); pilihan status mengikuti `PAYOUT_MOVES` (cermin `payoutMoves` backend), `paid` wajib nomor referensi transfer. `PayoutSection` dipindah ke `payoutSection.tsx`. Endpoint organizer sudah dites via API; "mark paid" belum bisa dites karena belum ada event yang selesai.
+- Invoice PDF (8 Des): user memilih endpoint backend dan menyetujui library `github.com/go-pdf/fpdf` v0.9.0. Backend: `GET /orders/{key}/invoice` (pemilik order saja, 409 bila belum `paid_at`), renderer `internal/services/checkout/invoice.go` (+ test), query `InvoiceParties` (nama/email pembeli, organizer, kode promo). Semua angka dari kolom booking, tidak dihitung ulang. FE: route `app/(main)/orders/[bookingCode]/invoice/route.ts` meneruskan token dari cookie; tombol `InvoiceLink` di halaman sukses dan kartu order yang sudah dibayar. Swagger di-generate ulang 8 Des (`swag init -g cmd/api/main.go -o docs --parseInternal`).
+- Auth diuji 7 Des lewat API: register + OTP ke email asli user (resend, kode salah/dipakai ulang ditolak), login, refresh berotasi + deteksi reuse, refresh diam-diam lewat proxy, logout, lupa password. User mengonfirmasi keempat email (OTP, OTP ulang, notifikasi login, link reset) sampai di inbox. Belum: menyelesaikan reset lewat link, dan form login di browser.
+- (8 Des, diperbaiki) OTP untuk akun tak dikenal: handler verify/resend kini membalas "Invalid or expired OTP" / "No sign-up is waiting for this account", bukan error SQL mentah (`otpError` di `handler/user/user_handler.go`).
+- Akun uji (admin, organizer approved, customer) + 10 genre ada di Aiven; kredensial di `konsera-frontend/.env.test-accounts.local` (git-ignored).
+- Katalog contoh (8 Des): 2 organizer (`lintasnada@konsera.test`, `auroralive@konsera.test`, kredensial di `.env.test-accounts.local`) mendaftar lewat API, disetujui admin, lalu membuat 8 event fiktif (Jan-Jun 2027, Yogyakarta/Bandung/Surabaya/Medan/Jakarta/Bali; 3 featured; 2 event dengan kursi bernomor) yang disetujui admin. Seeder + generator poster ada di scratchpad sesi (`seedcatalog/`), tidak di repo. Tersisa 1 venue tanpa event dari percobaan gagal (tidak terlihat di UI).
+- (8 Des, diperbaiki) Error upload ImgBB dulu mengembalikan URL berisi API key ke client; `imageupload` kini hanya meneruskan penyebabnya (+ test).
+
+**Alur pembeli (7 Des, selesai)** — semua fixture dihapus (`src/__fixtures__` tidak ada lagi):
+- Katalog: `lib/api/catalog.ts` (`/catalog/events` dibaca semua halaman, filter explore tetap di layar; detail, layout, review publik). Hero = event featured lalu event terdekat. Rekomendasi dari `favorite_genres` user.
+- Checkout: pilih tiket → `holdTicketsAction` (hapus cart lama, `POST /checkout/carts` per tier, `POST /checkout/bookings`) → `/checkout?booking=KODE`. Promo `POST /checkout/bookings/{id}/promo`; bayar `POST .../pay`. Booking baru langsung `awaiting_payment` tanpa payment: pakai `isAwaitingMethod()` untuk menentukan checkout vs halaman bayar.
+- Bayar: `/payment/KODE` membaca `GET /orders/KODE`, polling status 5 detik (`orderStatusAction`). Panel "Simulate payment" dihapus. Tiket gratis langsung `paid` tanpa gateway.
+- Tiket: QR berputar dari `GET /tickets/{id}/qr` (ambil lagi di `refresh_at`), watermark pakai `watermark_hash`, transfer `POST /tickets/{id}/transfers`, status on-hold saat refund.
+- Pesanan/refund: `GET /orders`, batal `DELETE /checkout/bookings/{id}`, refund `POST /checkout/refunds`. Review: `POST /community/reviews` + foto `/community/reviews/{id}/photos` (field `files`). Favorit: `/community/favorites`.
+- `formatPrice` sekarang Rupiah (`id-ID`, tanpa desimal).
+- Diuji 7 Des: event uji "Konsera Test Night" (`konsera-test-night`, 25 Des 2026) dibuat via API, disetujui admin, customer uji membeli 2 tiket gratis → paid, tiket + QR terbit; semua halaman pembeli 200 dengan data asli.
+
+**Konfigurasi `.env` backend (7 Des, diisi atas permintaan user)**: ImgBB, Midtrans sandbox, dan `CORS_ALLOWED_ORIGINS` ditambahkan; `JWT_SECRET` diganti ke nilai dari user (variabel lain tetap; cadangan `.env` lama di scratchpad sesi). Diuji: upload banner ke ImgBB berhasil; charge Midtrans sandbox BCA VA berhasil dan nomor VA tampil di halaman bayar FE.
+
+**Masih terbuka**:
+- Konfirmasi lunas hanya lewat webhook Midtrans (`POST /checkout/midtrans/notification`); localhost tidak terjangkau → status tidak berubah ke `paid` tanpa tunnel (mis. ngrok) yang didaftarkan di dashboard Midtrans sandbox.
+- `MIDTRANS_CLIENT_KEY` berisi nilai server key (bukan `SB-Mid-client-…`); backend hanya memakai server key, jadi tidak berpengaruh sekarang.
+
+## Update backend dan pengujian — 4 Desember 2026
+
+Bagian ini lebih baru daripada handoff 24 November dan `backend-alignment.md` yang masih menyebut commit `5261fe0`. User meminta pengujian backend terhadap kebutuhan FE dan pencatatan di sini; **jangan ubah FE pada tahap pengujian ini**. Proyek direncanakan dijalankan lokal, bukan deployment. Database yang dikonfigurasi saat ini adalah Aiven, bukan PostgreSQL lokal.
+
+### Kondisi dan hasil tes aktual
+
+- Backend branch `feat/frontend-alignment` memiliki pekerjaan lanjutan yang belum di-commit, termasuk area admin, review, notifikasi, dokumen privat dan migrasi `000011`–`000013`. Jangan menghapus atau me-reset perubahan lokal yang sudah ada. Frontend juga memiliki banyak perubahan lokal yang harus dipertahankan.
+- Koneksi Aiven lewat `.env` berhasil. Pemeriksaan **read-only terhadap skema `public`** menemukan tabel dasar `users`, tetapi belum menemukan penanda migrasi `000004` (refund), `000005` (Core API), `000006` (timezone), `000007` (refresh token), `000008` (event), `000009` (gatekeeper), `000010` (promo), `000011` (review organizer), `000012` (notifikasi), maupun `000013` (dokumen privat). Artinya database aplikasi saat ini **belum cocok dengan backend terbaru**. Ini pemeriksaan penanda skema, bukan audit lengkap riwayat migrasi. Jangan menjalankan migrasi pada `public` tanpa menyiapkan dan meninjau rencana migrasi beserta backup data yang ada.
+- Pada Aiven yang sama, migrasi `000001`–`000013` dijalankan berhasil di **skema uji terisolasi**, bukan `public`. Tes API memakai skema bernama acak, lalu menghapus skema tes itu. Tes migrasi dan trigger lain memakai transaksi yang di-rollback. Tidak ada migrasi yang diterapkan permanen ke skema aplikasi.
+- `go test ./...` lulus (uji integrasi database opt-in dilewati secara default); `go vet ./...` lulus. Untuk pengulangan tes PostgreSQL di backend: PowerShell `$env:KONSERA_DATABASE_TEST='1'; $env:GIN_MODE='release'; go test -v ./internal/integration`. Tes mengambil konfigurasi `.env`; jangan cetak atau salin nilai rahasia.
+- Tes API PostgreSQL sungguhan yang lulus: OTP dengan nol di depan melalui email, rotasi refresh dan penolakan token lama; katalog publik; `/users/me`; akses admin vs customer; daftar transaksi, keuangan, user, verifikasi dan payout admin; upload KTP, kontrol unduh dan approval organizer; upload izin event; notifikasi; daftar order dan tiket; dashboard, analytics dan payout organizer.
+- Alur teruji: keranjang → booking → tiket gratis → QR → check-in dan scan ganda → review setelah event selesai → moderasi admin; keranjang berbayar → promo → pembayaran QRIS **dengan Midtrans tiruan** → webhook valid, webhook berulang tidak menggandakan tiket dan signature salah ditolak; refund penuh diajukan dan ditolak organizer, transfer diblokir selama refund terbuka, transfer melalui email lalu refund ditolak; pembuatan akun gatekeeper. Tes trigger memastikan notifikasi booking, refund, verifikasi organizer dan review event, termasuk tidak membuat duplikasi ketika status refund tidak berubah.
+- Kode uji ada di `konsera-backend/internal/integration/api_test.go` dan `database_test.go`. Pengujian ini **belum mencakup seluruh kombinasi, seluruh halaman atau seluruh aturan bisnis**; bukan bukti bahwa semua kebutuhan FE sudah terpenuhi.
+
+### Yang masih perlu diperiksa dan dituntaskan
+
+1. Review data dan riwayat migrasi Aiven serta siapkan backup dan jalur upgrade; migrasi pada skema uji kosong tidak membuktikan upgrade data lama aman. Sampai migrasi aplikasi selesai, banyak endpoint backend terbaru akan gagal pada database Aiven yang sekarang.
+2. Uji end-to-end halaman FE sesudah backend dan database siap; banyak fixture, demo cookie dan aksi UI lokal masih ada. Kontrak FE ↔ BE belum diverifikasi satu per satu.
+3. Uji lebih lanjut login/register dan pengiriman OTP serta reset password dengan SMTP, alur payout dengan transaksi nyata, refund Midtrans/VA, batas H-7/H-1, transfer serta penugasan gatekeeper lintas organizer, kuota/konkurensi, migrasi turun dan notifikasi untuk setiap cabang. Tes gateway terakhir memakai server tiruan; bukan transaksi Midtrans sesungguhnya. Upload gambar masih memakai ImgBB, dan SMTP/Midtrans/ImgBB butuh konfigurasi atau alternatif untuk demo lokal.
+4. Periksa prioritas komisi: `internal/repository/checkout/checkout_repository.go` masih menempatkan `organizers.commission_rate_override` sebelum setting event. Keputusan event → organizer → global masih perlu dikonfirmasi; jangan menganggap sudah selesai.
+5. Endpoint dokumen privat: `POST /organizers/:organizer_id/documents` (multipart `file`, `document_type=ktp|nib`); `POST`/`GET /events/:event_id/permit`; `GET /private-documents/:document_id` memerlukan token dan hanya pemilik/admin. Simpan dokumen PostgreSQL, maksimal 5 MiB PDF/JPEG/PNG; KTP privat wajib untuk approval organizer, izin wajib sebelum submit event. FE harus mengambil file dengan autentikasi. Lihat `konsera-backend/docs/frontend-alignment-update.md` dan Swagger.
+6. Notifikasi otomatis yang ditambahkan bersifat **in-app**, bukan email/push otomatis. Review: hanya pemegang tiket check-in setelah seluruh sesi selesai, maksimal tiga foto, moderasi melalui `/admin/reviews`.
+
+---
+
 > Ditulis 24 Nov 2026 di akhir fase **frontend murni (data dummy)**. Fase berikutnya: **consume API backend**.
 > Baca file ini **pertama**, lalu `backend-alignment.md` (kontrak backend asli + gap), `rules.md`, `prd.md`, `design.md` di folder yang sama. `openapi-spec.yaml` sudah **usang**: kontrak yang berlaku adalah backend di `../konsera-backend`.
 > Bila file ini bertentangan dengan `rules.md`, ikuti bagian **"Keputusan user"** di sini (itu instruksi langsung dari pemilik proyek), lalu tanyakan sisanya ke user.
@@ -150,10 +235,18 @@ src/
 
 **Kualitas:** `npx tsc --noEmit`, `npx eslint src`, dan `npx next build` semuanya bersih per commit `36346bc`.
 
+## 5b. Integrasi API yang sudah berjalan (25 Nov 2026)
+
+- **Env:** `.env.local` (gitignored) berisi `KONSERA_API_URL=http://localhost:8080`. Hanya dibaca di server.
+- **Pola:** tanpa dependency baru. Server Actions + `useActionState` (pola auth resmi Next 16) memanggil `src/lib/api/client.ts` (`server-only`, satu-satunya tempat `fetch` ke backend, parsing envelope dengan Zod `ApiEnvelopeSchema` di `types/api.ts`). Pesan error backend dipetakan ke copy Inggris di action; pesan 5xx tidak pernah ditampilkan apa adanya.
+- **Sesi:** JWT backend disimpan di cookie httpOnly `konsera-session` (`src/lib/auth/session.ts`), umur = `exp` JWT (15 menit). Claims (`roles`) dibaca tanpa verifikasi hanya untuk routing. `profile_id` hasil register disimpan di cookie httpOnly `konsera-pending-signup` (30 menit) untuk verify/resend OTP.
+- **Auth selesai:** register (+ field phone), verify OTP, resend OTP, login (redirect per role: admin → `/admin/dashboard`, gatekeeper → `/gate`, lainnya → `/home`). Setelah OTP: `/login?verified=1&next=/profiling` karena backend tidak membuat sesi saat verifikasi. Login demo (email gatekeeper fixture) sudah dihapus.
+- **Belum:** middleware/guard (`requireGatekeeper`, `requireApprovedOrganizer`, redirect di `(main)/layout.tsx`) masih membaca cookie demo → tugas berikutnya. Logout, forgot/reset password (endpoint belum ada di backend), profiling simpan preferensi.
+
 ## 6. Lapisan dummy yang HARUS diganti saat consume API
 
 ### 6.1 Fixture → endpoint
-Base URL backend asli: `http://localhost:8080` (tanpa `/api/v1`), auth header Bearer JWT 15 menit. Kolom "Endpoint di spec" di bawah mengikuti `openapi-spec.yaml` yang usang; path asli ada di `backend-alignment.md` §3.
+Base URL backend asli: `http://localhost:8080` (tanpa `/api/v1`), auth header Bearer JWT 15 menit. Kolom "Endpoint di spec" di bawah mengikuti `openapi-spec.yaml` yang usang; path asli ada di `backend-alignment.md` §5.
 
 | Fixture (`src/__fixtures__/`) | Dipakai untuk | Endpoint di spec | Catatan |
 |---|---|---|---|
@@ -206,7 +299,8 @@ Semua ini perlu mutation API dan invalidasi query.
 **Seat map**
 - Digambar dari `venue_sections` + `seats` (+ `ticket_tiers.venue_section_id`, `is_seated`). **Tidak ada upload gambar denah.**
 - Urutan area dianggap urutan dari depan panggung.
-- Kursi **belum bisa dipilih** (ditunda).
+- **Tidak ada pilih kursi seperti bioskop** (keputusan final user, 9 Des): pembeli memilih area/kategori (tier, mis. CAT 5) dan bebas duduk di area itu; tiket tidak punya nomor kursi. Grid kursi di wizard hanya untuk kapasitas dan denah.
+- **Tanpa WebSocket** (keputusan user, 9 Des): backend tidak pernah punya WebSocket; data real-time memakai polling/refresh. PRD §5.2 dan rules §11 dianggap pengembangan lanjutan.
 
 **Promo**
 - Dibuat oleh organizer, berupa persentase (dengan `max_discount_amount` opsional) atau nominal tetap.
@@ -301,3 +395,18 @@ Field FE yang tidak ada di spec ditandai komentar **"Not in spec"** di `src/type
 5. **Check-in gate:** `POST /check-ins`, stats, logs. Antrean offline tetap di client.
 6. **Admin** sesuai endpoint di spec. Sisanya (organizer, verifikasi, review, notifikasi, refund) menunggu endpoint dari BE.
 7. **Setelah setiap domain tersambung:** hapus fixture dan panel dev terkait, lalu jalankan `npx tsc --noEmit`, `npx eslint src`, dan `npx next build`. Laporkan ke user dan biarkan user menguji di browser.
+
+## Pembayaran: Midtrans Snap — 9 Desember 2026
+
+Pemilik backend meminta simulasi memakai Snap. Keputusan user: Snap **popup** di halaman checkout; backend mengecek status ke Midtrans (tanpa ngrok).
+
+- **BE (`feat/frontend-alignment`)**
+  - `POST /checkout/bookings/:id/pay` dengan body `{}` → Snap (`services/checkout/snap_payment.go`). Metode `payment_methods.code = 'snap'` dibuat otomatis (`SnapMethod`). `action_url` = URL halaman Snap; token = segmen terakhirnya. Order gratis tetap langsung lunas. Dengan `payment_method_id` jalur Core API lama masih jalan.
+  - `POST /checkout/bookings/:id/payment-status` → GET Midtrans `/v2/{order_id}/status`, diterapkan lewat `ApplyPaymentNotification` (404 = pembeli belum memilih channel). Setelah lunas, `payment_method_id` diganti ke channel asli (bca/qris/…).
+  - `RunPaymentSync` tiap 1 menit untuk pembayaran pending ≤ 1 hari.
+  - `GET /checkout/payment-config` → `{ client_key, snap_script_url }`. `client_key` hanya dikirim bila berawalan `SB-Mid-client-`/`Mid-client-`; `.env` saat ini berisi server key di `MIDTRANS_CLIENT_KEY`, jadi FE memakai redirect sampai user mengisinya.
+  - Snap `callbacks.finish` = `KONSERA_FE_URL/payment/{code}`.
+- **FE**
+  - Pemilih metode dihapus (`paymentMethodPicker.tsx`, `getPaymentMethods`). `payAction(bookingId)` mengembalikan `paymentUrl`; `components/userComponent/payment/snap.ts` memuat snap.js dan membuka popup (fallback redirect).
+  - `orderStatusAction` memanggil `payment-status` dulu untuk order `awaiting_payment`. Halaman pembayaran mengecek saat dibuka + tiap 5 detik, tombol **Continue payment** membuka Snap lagi.
+  - Tampilan VA/QRIS lama tetap ada untuk pembayaran Core API lama.

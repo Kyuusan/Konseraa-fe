@@ -1,8 +1,8 @@
-import { EVENTS, getEventSessions } from "@/__fixtures__/events";
-import { GATE_CLOSES_HOURS_AFTER, GATE_OPENS_HOURS_BEFORE } from "@/lib/constants";
 import { formatDate, formatTime } from "@/lib/format";
-import type { Gatekeeper } from "@/types/gatekeeper";
+import type { GateSessionApiSchema } from "@/types/gatekeeper";
+import type { z } from "zod";
 
+/** A session as the gate screens use it: backend gate hours plus a ready-made label. */
 export interface GateSession {
   id: string;
   event_title: string;
@@ -16,26 +16,17 @@ export interface GateSession {
   gate_closes_at: string;
 }
 
-const HOUR = 60 * 60 * 1000;
-
-/** Every session of the events this gatekeeper is assigned to, soonest first. */
-export function getGateSessions(gatekeeper: Gatekeeper): GateSession[] {
-  return EVENTS.filter((event) => gatekeeper.event_ids.includes(event.id))
-    .flatMap((event) =>
-      getEventSessions(event.id).map((session) => {
-        const start = Date.parse(session.start_at);
-        return {
-          id: session.id,
-          event_title: event.title,
-          session_name: session.name,
-          venue_name: event.venue.name,
-          time_zone: event.venue.timezone,
-          start_at: session.start_at,
-          when: `${formatDate(session.start_at, event.venue.timezone)} · ${formatTime(session.start_at, event.venue.timezone)}`,
-          gate_opens_at: new Date(start - GATE_OPENS_HOURS_BEFORE * HOUR).toISOString(),
-          gate_closes_at: new Date(start + GATE_CLOSES_HOURS_AFTER * HOUR).toISOString(),
-        };
-      }),
-    )
-    .toSorted((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at));
+export function toGateSession(session: z.infer<typeof GateSessionApiSchema>): GateSession {
+  const zone = session.venue_timezone;
+  return {
+    id: session.id,
+    event_title: session.event_title,
+    session_name: session.session_name ?? "Main show",
+    venue_name: session.venue_name,
+    time_zone: zone,
+    start_at: session.start_at,
+    when: `${formatDate(session.start_at, zone)} · ${formatTime(session.start_at, zone)}`,
+    gate_opens_at: session.gate_open_at,
+    gate_closes_at: session.gate_close_at,
+  };
 }

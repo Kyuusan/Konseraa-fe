@@ -1,7 +1,7 @@
 import type { ConcertEvent, EventSort } from "@/types/event";
 
-// Client-side stand-in for GET /events (city, date_from, date_to, genre,
-// price_min, price_max, sort) and GET /events/search (q) while the catalogue is dummy data.
+// Filters run in the browser over the catalogue (GET /catalog/events, all pages):
+// search, city, genre, dates, price, organizer rating and sort.
 
 /** "popularity" is left out until real sales data exists. */
 export const CATALOG_SORTS = ["newest", "price_asc", "price_desc"] as const satisfies readonly EventSort[];
@@ -21,8 +21,17 @@ export type CatalogFilters = {
   dateTo: string;
   priceMin: string;
   priceMax: string;
+  /** Organizer rating floor: "" (any), "3", "4" or "4.5". */
+  minRating: string;
   sort: CatalogSort;
 };
+
+export const RATING_FLOORS = [
+  { value: "", label: "Any rating" },
+  { value: "3", label: "3 stars and up" },
+  { value: "4", label: "4 stars and up" },
+  { value: "4.5", label: "4.5 stars and up" },
+] as const;
 
 export const ALL_CITIES = "all";
 
@@ -34,6 +43,7 @@ export const DEFAULT_FILTERS: CatalogFilters = {
   dateTo: "",
   priceMin: "",
   priceMax: "",
+  minRating: "",
   sort: "newest",
 };
 
@@ -46,8 +56,11 @@ const matchesQuery = (event: ConcertEvent, query: string) => {
 };
 
 const toNumber = (value: string) => (value.trim() === "" ? null : Number(value));
-/** starts_at carries the venue's offset, so its first 10 characters are the venue-local date. */
-const localDate = (event: ConcertEvent) => event.starts_at.slice(0, 10);
+/** The first show's date ("YYYY-MM-DD") in the venue's own time zone. */
+const localDate = (event: ConcertEvent) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: event.venue.timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(
+    new Date(event.starts_at),
+  );
 
 export function countActiveFilters(filters: CatalogFilters) {
   return [
@@ -55,12 +68,14 @@ export function countActiveFilters(filters: CatalogFilters) {
     filters.genres.length > 0,
     filters.dateFrom !== "" || filters.dateTo !== "",
     filters.priceMin !== "" || filters.priceMax !== "",
+    filters.minRating !== "",
   ].filter(Boolean).length;
 }
 
 export function filterEvents(events: ConcertEvent[], filters: CatalogFilters) {
   const min = toNumber(filters.priceMin);
   const max = toNumber(filters.priceMax);
+  const rating = toNumber(filters.minRating);
 
   const matches = events.filter(
     (event) =>
@@ -70,7 +85,9 @@ export function filterEvents(events: ConcertEvent[], filters: CatalogFilters) {
       (filters.dateFrom === "" || localDate(event) >= filters.dateFrom) &&
       (filters.dateTo === "" || localDate(event) <= filters.dateTo) &&
       (min === null || event.min_price >= min) &&
-      (max === null || event.min_price <= max),
+      (max === null || event.min_price <= max) &&
+      // Organizers without reviews yet drop out once a floor is set.
+      (rating === null || (event.organizer_rating !== null && event.organizer_rating >= rating)),
   );
 
   switch (filters.sort) {

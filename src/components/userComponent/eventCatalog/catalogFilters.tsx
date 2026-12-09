@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ChipToggleGroup } from "../shared/chipToggleGroup";
 import { DateRangePicker } from "../shared/dateRangePicker";
-import { ALL_CITIES, CATALOG_SORTS, type CatalogFilters, DEFAULT_FILTERS, SORT_LABELS } from "./filterEvents";
+import { ALL_CITIES, CATALOG_SORTS, type CatalogFilters, DEFAULT_FILTERS, RATING_FLOORS, SORT_LABELS } from "./filterEvents";
 
 interface CatalogFiltersProps {
   filters: CatalogFilters;
@@ -80,12 +80,30 @@ export function CatalogFiltersForm({ filters, onChange, cities, genres }: Catalo
       </div>
 
       <fieldset className={FIELD}>
-        <legend className={`${LABEL} mb-2`}>Starting price (USD)</legend>
+        <legend className={`${LABEL} mb-2`}>Starting price (Rp)</legend>
         <div className="grid grid-cols-2 gap-2">
           <Input type="number" min={0} inputMode="numeric" placeholder="Min" aria-label="Minimum price" value={filters.priceMin} onChange={(event) => set("priceMin", event.target.value)} />
           <Input type="number" min={0} inputMode="numeric" placeholder="Max" aria-label="Maximum price" value={filters.priceMax} onChange={(event) => set("priceMax", event.target.value)} />
         </div>
       </fieldset>
+
+      <div className={FIELD}>
+        <Label htmlFor="filter-rating" className={LABEL}>Organizer rating</Label>
+        <Select
+          value={filters.minRating || "any"}
+          onValueChange={(value) => set("minRating", RATING_FLOORS.find((item) => item.value === value)?.value ?? "")}
+        >
+          <SelectTrigger id="filter-rating" className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {RATING_FLOORS.map((item) => (
+              <SelectItem key={item.label} value={item.value || "any"}>{item.label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <p className="text-xs text-text-muted">From fans&apos; reviews of the organizer&apos;s past shows.</p>
+      </div>
 
       <Button variant="ghost" hoverScale={1} className="w-full rounded-full" onClick={() => onChange({ ...DEFAULT_FILTERS, query: filters.query })}>
         Reset filters

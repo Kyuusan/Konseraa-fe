@@ -54,7 +54,7 @@ export function PromoTable({ promos, eventTitles, copiedId, onCopy, onToggle, on
         </TableHeader>
         <TableBody>
           {promos.map((promo) => {
-            const percent = Math.round((promo.used_count / promo.usage_limit) * 100);
+            const percent = promo.usage_limit ? Math.round((promo.usage_count / promo.usage_limit) * 100) : 0;
             return (
               <TableRow key={promo.id}>
                 <TableCell>
@@ -70,8 +70,10 @@ export function PromoTable({ promos, eventTitles, copiedId, onCopy, onToggle, on
                 <TableCell>
                   <div className="w-36 space-y-1.5">
                     <p className="text-xs">
-                      <span className="font-semibold">{formatNumber(promo.used_count)}</span>
-                      <span className="text-text-primary/70"> / {formatNumber(promo.usage_limit)}</span>
+                      <span className="font-semibold">{formatNumber(promo.usage_count)}</span>
+                      <span className="text-text-primary/70">
+                        {promo.usage_limit ? ` / ${formatNumber(promo.usage_limit)}` : " used, no limit"}
+                      </span>
                     </p>
                     <Progress value={percent} aria-label={`${percent}% of the limit used`} className="h-1.5" />
                   </div>
@@ -92,7 +94,7 @@ export function PromoTable({ promos, eventTitles, copiedId, onCopy, onToggle, on
                         <Copy aria-hidden="true" />
                         Copy code
                       </DropdownMenuItem>
-                      {promo.used_count === 0 && promo.status !== "expired" && (
+                      {promo.usage_count === 0 && promo.status !== "expired" && (
                         <DropdownMenuItem onSelect={() => router.push(`/organizer/promos/${promo.id}/edit`)}>
                           <Pencil aria-hidden="true" />
                           Edit
@@ -104,7 +106,7 @@ export function PromoTable({ promos, eventTitles, copiedId, onCopy, onToggle, on
                           {promo.is_active ? "Turn off" : "Turn on"}
                         </DropdownMenuItem>
                       )}
-                      {promo.used_count === 0 && (
+                      {promo.usage_count === 0 && (
                         <>
                           <DropdownMenuSeparator />
                           <DropdownMenuItem variant="destructive" onSelect={() => onDelete(promo)}>

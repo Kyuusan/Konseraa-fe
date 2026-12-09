@@ -13,9 +13,11 @@ interface BasicsStepProps {
   errors: Record<string, string>;
   categories: string[];
   onChange: (value: EventBasicsForm) => void;
+  /** The picked artwork itself, uploaded on submit. */
+  onFileSelect: (key: "poster" | "banner", file: File | null) => void;
 }
 
-export function BasicsStep({ value, errors, categories, onChange }: BasicsStepProps) {
+export function BasicsStep({ value, errors, categories, onChange, onFileSelect }: BasicsStepProps) {
   const set = <K extends keyof EventBasicsForm>(key: K, next: EventBasicsForm[K]) => onChange({ ...value, [key]: next });
 
   return (
@@ -72,6 +74,7 @@ export function BasicsStep({ value, errors, categories, onChange }: BasicsStepPr
             value={value.poster}
             error={errors.poster}
             onChange={(file) => set("poster", file)}
+            onFileSelect={(file) => onFileSelect("poster", file)}
           />
           <DocumentField
             id="banner"
@@ -81,6 +84,7 @@ export function BasicsStep({ value, errors, categories, onChange }: BasicsStepPr
             value={value.banner}
             error={errors.banner}
             onChange={(file) => set("banner", file)}
+            onFileSelect={(file) => onFileSelect("banner", file)}
           />
         </div>
       </FormSection>

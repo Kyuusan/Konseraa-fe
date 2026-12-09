@@ -1,11 +1,12 @@
 "use client";
 
+import { decideVerificationAction } from "@/app/admin/(panel)/actions";
 import { Button } from "@/components/animate-ui/components/buttons/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/tableBase";
 import { StatusBadge } from "@/components/userComponent/shared/statusBadge";
 import { formatDateTime } from "@/lib/format";
 import type { AdminVerification } from "@/types/admin";
-import { DOCUMENT_LABELS } from "@/types/organizer";
+import { documentLabel } from "@/types/organizer";
 import { ADMIN_TIME_ZONE } from "../dashboard/reviewQueueCard";
 import { DecisionPanel } from "./decisionPanel";
 import { DecisionResult, DocumentChip, FactList, ReviewSection } from "./reviewParts";
@@ -36,16 +37,22 @@ export function VerificationReviews({ items, initialOpenId }: { items: AdminVeri
       emptyWaiting="No organizer applications are waiting."
       sheetTitle={(item) => item.organizer.company_name}
       sheetDescription={(item) => `Submitted ${submitted(item.submitted_at)}`}
-      applyDecision={(item, decision, decidedAt) => {
-        const status = decision.approved ? ("approved" as const) : ("rejected" as const);
+      submitDecision={async (item, decision) => {
+        const answer = await decideVerificationAction(item.organizer.id, decision);
+        if (!answer.ok) return answer;
+        const status: AdminVerification["organizer"]["verification_status"] = decision.approved ? "approved" : "rejected";
         const reason = decision.approved ? null : decision.rejection_reason;
+        const decidedAt = new Date().toISOString();
         return {
-          ...item,
-          organizer: { ...item.organizer, verification_status: status },
-          // Each organizer_verifications row gets the decision.
-          documents: item.documents.map((document) => ({ ...document, status, reviewed_at: decidedAt, rejection_reason: reason })),
-          reviewed_at: decidedAt,
-          rejection_reason: reason,
+          ok: true,
+          item: {
+            ...item,
+            organizer: { ...item.organizer, verification_status: status },
+            // Each organizer_verifications row gets the decision.
+            documents: item.documents.map((document) => ({ ...document, status, reviewed_at: decidedAt, rejection_reason: reason })),
+            reviewed_at: decidedAt,
+            rejection_reason: reason,
+          },
         };
       }}
       renderTable={(rows, open) => (
@@ -102,7 +109,7 @@ export function VerificationReviews({ items, initialOpenId }: { items: AdminVeri
           <ReviewSection title="Documents">
             <div className="grid gap-3 sm:grid-cols-2">
               {item.documents.map((document) => (
-                <DocumentChip key={document.id} label={DOCUMENT_LABELS[document.document_type]} url={document.document_url} />
+                <DocumentChip key={document.id} label={documentLabel(document.document_type)} url={document.document_url} />
               ))}
             </div>
           </ReviewSection>

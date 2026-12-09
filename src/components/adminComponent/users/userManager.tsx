@@ -1,7 +1,8 @@
 "use client";
 
 import { ChevronLeft, ChevronRight, Ellipsis } from "lucide-react";
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import { setUserStatusAction } from "@/app/admin/(panel)/actions";
 import { Button } from "@/components/animate-ui/components/buttons/button";
 import {
   Dialog,
@@ -96,9 +97,18 @@ export function UserManager({ users: initial }: { users: AdminUser[] }) {
   const current = Math.min(page, pages);
   const shown = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
 
-  // Stands in for PUT /admin/users/{id}/status; lasts until reload.
-  const apply = (user: AdminUser, to: Status) =>
-    setUsers((list) => list.map((item) => (item.id === user.id ? { ...item, status: to } : item)));
+  const [error, setError] = useState<string | null>(null);
+  const [, startSaving] = useTransition();
+
+  // PUT /admin/users/{id}/status; the row shows what the backend saved.
+  function apply(user: AdminUser, to: Status) {
+    setError(null);
+    startSaving(async () => {
+      const answer = await setUserStatusAction(user.id, to);
+      if (answer.ok) setUsers((list) => list.map((item) => (item.id === user.id ? answer.data : item)));
+      else setError(answer.error);
+    });
+  }
 
   function choose(user: AdminUser, action: Action) {
     if (action.confirm) setPending({ user, action });
@@ -107,6 +117,11 @@ export function UserManager({ users: initial }: { users: AdminUser[] }) {
 
   return (
     <div className="space-y-5">
+      {error && (
+        <p role="alert" className="rounded-2xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger">
+          {error}
+        </p>
+      )}
       <div className="grid gap-3 rounded-[20px] bg-bg-surface p-4 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor="user-role" className="text-xs font-semibold">Role</Label>

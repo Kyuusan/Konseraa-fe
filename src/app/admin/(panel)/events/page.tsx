@@ -1,4 +1,4 @@
-import { EVENT_REVIEWS } from "@/__fixtures__/adminReviews";
+import { getEventReviews } from "@/lib/api/admin";
 import { EventReviews } from "@/components/adminComponent/reviews/eventReviews";
 import { param } from "@/components/userComponent/checkout/checkoutParams";
 import { PageHeader } from "@/components/userComponent/shared/pageHeader";
@@ -15,7 +15,7 @@ export default async function Page({ searchParams }: PageProps) {
         title="Event reviews"
         description="Every event is checked with its own permit. Approving publishes it right away; rejecting sends the reason to the organizer."
       />
-      <EventReviews items={EVENT_REVIEWS} initialOpenId={review} />
+      <EventReviews items={await getEventReviews()} initialOpenId={review} />
     </div>
   );
 }

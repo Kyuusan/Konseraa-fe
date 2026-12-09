@@ -1,4 +1,7 @@
 import {
+  Flag,
+  History,
+  SlidersHorizontal,
   CalendarDays,
   ChartColumn,
   Compass,
@@ -18,6 +21,12 @@ import {
   RotateCcw,
   type LucideIcon,
 } from "lucide-react";
+
+/**
+ * Marks the "Log out" entry. Menus render it as a button that runs the logout
+ * Server Action, never as a link (a prefetched logout link would sign people out).
+ */
+export const LOGOUT_HREF = "#logout";
 
 export interface NavItem {
   label: string;
@@ -56,12 +65,12 @@ export const ORGANIZER_NAV: NavItem[] = [
 // Bottom group of each rail: help and log out.
 export const ORGANIZER_FOOTER_NAV: NavItem[] = [
   { label: "Help", href: "/organizer/help", icon: CircleHelp },
-  { label: "Log out", href: "/login", icon: LogOut },
+  { label: "Log out", href: LOGOUT_HREF, icon: LogOut },
 ];
 
 export const ADMIN_FOOTER_NAV: NavItem[] = [
   { label: "Help", href: "/admin/help", icon: CircleHelp },
-  { label: "Log out", href: "/admin/login", icon: LogOut },
+  { label: "Log out", href: LOGOUT_HREF, icon: LogOut },
 ];
 
 export const ADMIN_NAV: NavItem[] = [
@@ -71,4 +80,7 @@ export const ADMIN_NAV: NavItem[] = [
   { label: "Reviews", href: "/admin/reviews", icon: MessageSquareText },
   { label: "Users", href: "/admin/users", icon: Users },
   { label: "Transactions", href: "/admin/transactions", icon: Receipt },
+  { label: "Reports", href: "/admin/reports", icon: Flag },
+  { label: "System", href: "/admin/system", icon: SlidersHorizontal },
+  { label: "Audit log", href: "/admin/audit-log", icon: History },
 ];

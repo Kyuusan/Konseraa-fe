@@ -1,133 +1,144 @@
 # backend-alignment.md — Kesesuaian Frontend ↔ Backend Konsera
 
-> Ditulis 24 Nov 2026 dari pembacaan seluruh `konsera-backend/` (migrasi, models, DTO, handler, service, repository) dan `konsera-frontend/src/types/*`.
-> Backend **bukan dipegang pemilik repo frontend**. Jangan mengubah kode backend. Temuan di sini adalah bahan permintaan ke tim backend.
-> Kontrak yang berlaku adalah backend asli (`konsera-backend/internal/server/routes.go` + models), **bukan** `openapi-spec.yaml` di folder ini (sudah usang).
+> **Status per 26 Nov 2026**, dicek terhadap backend commit `5261fe0` dan frontend setelah integrasi auth.
+> Backend dipegang tim lain dan **tidak disentuh** oleh frontend. Dokumen ini adalah bahan diskusi dengan tim backend.
+> Kontrak yang berlaku adalah backend asli (`konsera-backend/internal/server/routes.go` + models + DTO), **bukan** `openapi-spec.yaml` (sudah usang).
+>
+> Cara baca: **§1 = daftar permintaan** (yang perlu dibahas). §2 = keputusan bersama. §3 = yang sudah beres. §4–§6 = referensi kontrak.
 
-## 0. Fakta dasar backend
+## 1. Daftar permintaan ke tim backend
+
+Prioritas: **P0** = memblokir pengujian atau membuka celah serius · **P1** = keamanan & aturan bisnis yang disepakati · **P2** = data/endpoint yang dibutuhkan layar.
+
+### P0 — Memblokir
+
+| # | Masalah | Lokasi | Dampak ke FE | Usulan |
+|---|---|---|---|---|
+| 1 | **Database tidak bisa dijangkau.** `konseradb-konsera.d.aivencloud.com` tidak ada di DNS (dicek lewat DNS lokal dan 8.8.8.8, 26 Nov). Backend berhenti saat start: `lookup … no such host` | Aiven console | Backend tidak bisa dijalankan sama sekali | Nyalakan lagi layanan Aiven (paket gratis mati otomatis bila lama tidak dipakai), atau beri `DB_HOST`/`DB_PORT` baru |
+| 2 | **`.env.example` di copy lokal berisi nilai asli** (password DB, app password Gmail, JWT secret). File ini dilacak git | `.env.example` (perubahan lokal, belum di-commit) | Bila ter-commit, semua secret bocor ke repo | Kembalikan ke placeholder (`git checkout .env.example`). Bila sempat ter-push/terbagi, ganti password DB, app password Gmail, dan `JWT_SECRET` |
+| 3 | **Login & register gagal bila email gagal terkirim.** Login menolak bila notifikasi login gagal; OTP dikirim di dalam transaksi register | `services/user/user_services.go` `Login`, `CreateUser` | SMTP bermasalah = auth mati total | Notifikasi login dikirim tanpa menggagalkan login (log saja). Register boleh tetap gagal bila OTP gagal |
+| 4 | **OTP berawalan 0 terkirim 5 digit.** `GenerateOTP` → `int`, jadi `012345` tampil `12345` di email; kolom OTP FE 6 digit (±10% pendaftar) | `utils/generatorOTP.go`, template `otp_register.html` | Pendaftar tidak bisa memasukkan kode | Format `%06d` di email (dan sebaiknya simpan sebagai string) |
+| 5 | **Akun belum terverifikasi terkunci.** Login akun `pending_verification` hanya membalas "Account is not active yet" tanpa `profile_id`, padahal `resend-otp` butuh `profile_id` | `services/user` `Login`, `ResendOTP` | Pendaftar yang menutup halaman OTP tidak bisa verifikasi lagi | `resend-otp` menerima `email`, atau login mengembalikan `profile_id` untuk akun belum aktif |
+| 6 | **Promo tidak memotong tagihan Midtrans.** Snap dibuat saat `POST /checkout/bookings`; promo baru bisa dipasang sesudahnya (`POST /checkout/bookings/:id/promo`) | `services/checkout` `Checkout`, `services/promo` `Apply` | Pembeli ditagih harga penuh walau promo terpasang | Terima `promo_code` di `POST /checkout/bookings` sebelum Snap dibuat, atau buat ulang Snap setelah promo |
+| 7 | **Risiko oversell.** Request Snap tanpa `expiry`, sedangkan booking kedaluwarsa 1 jam dan stoknya dilepas. Bayar setelahnya tetap menerbitkan tiket lewat webhook | `services/midtrans` `CreateSnapTransaction`, `ApplyPaymentNotification` | Tiket bisa terjual melebihi kuota | Kirim `expiry` 60 menit ke Snap; tolak/refund notifikasi `success` untuk booking yang sudah `expired` |
+| 8 | **`gross_amount` bisa desimal.** Fee `round(subtotal×rate)/100` → mis. 7.5% × Rp65.500 = Rp4.912,5. Midtrans IDR butuh bilangan bulat | `repository/checkout` `Checkout` | Transaksi berisiko ditolak Midtrans | Bulatkan fee (dan total) ke rupiah utuh |
+
+### P1 — Keamanan & aturan bisnis yang disepakati
+
+| # | Masalah | Backend sekarang | Aturan yang disepakati / usulan |
+|---|---|---|---|
+| 9 | **Kepemilikan sub-resource** | Sesi, tier, inventory, lineup, venue/section/seat bisa diubah organizer mana pun | Cek pemilik event/venue seperti pada `PUT /events/:id` |
+| 10 | **Status review** | Pemilik review bisa mengubah `status` review sendiri; admin **tidak bisa** menyembunyikan review orang lain (query memfilter `user_id = pemanggil`); `GET /community/reviews` ikut mengembalikan yang `hidden` | `status` hanya untuk admin (endpoint moderasi), list publik hanya `visible` |
+| 11 | **Syarat review** | Tanpa cek kehadiran, waktu, maupun jumlah foto | Hanya penonton yang sudah check-in, setelah event selesai, maks 3 foto |
+| 12 | **QR statis** | `qr_token` tetap dan ikut terkirim di response tiket | QR dinamis 30 detik (PRD §7.1) dari endpoint khusus; jangan kirim token mentah di list tiket |
+| 13 | **Alur status event** | Organizer tidak bisa mengubah status sama sekali → tidak ada jalan `draft → pending_review`. Setelah publish, semua field masih bisa diedit | Endpoint "submit for review" untuk organizer; setelah `published` hanya `banner_url` & `description` yang boleh diubah; approve admin langsung `published` |
+| 14 | **Refund** | Diputuskan admin (route admin-only), nominal diisi pembeli, tanpa cek H-7, tanpa cek tiket ditransfer, tanpa alasan penolakan | Refund penuh per pesanan (nominal dari BE), diputuskan **organizer** pemilik event, tutup 7 hari sebelum acara (zona venue), ditolak bila ada tiket ditransfer, simpan alasan penolakan; admin boleh force majeure |
+| 15 | **Transfer tiket** | `to_user_id` (UUID), langkah accept/reject/cancel, tanpa kunci H-1 | Kirim ke **email** penerima, langsung berlaku, tidak bisa dibatalkan, terkunci H-1 |
+| 16 | **Check-in & gatekeeper** | Body wajib `ticket_id` + `result` (diabaikan server); tidak ada akun/penugasan gatekeeper; check-in tidak cek penugasan | Terima `qr_token` (yang dibaca scanner), hapus `result` dari body; endpoint organizer membuat akun gatekeeper + tabel penugasan per event; validasi penugasan di `POST /check-ins` |
+| 17 | **Promo milik organizer** | Promo tanpa `organizer_id`; `event_id = null` = berlaku di seluruh platform; edit/hapus tidak dibatasi | Promo milik organizer (null = semua event organizer itu); promo yang sudah dipakai tidak boleh diedit/dihapus, hanya dimatikan |
+| 18 | **Urutan komisi** | `commission_rate_override` organizer dipakai **sebelum** setting per event | Konfirmasi: rules FE berasumsi event → organizer → global (paling spesifik menang) |
+
+### P2 — Data & endpoint yang dibutuhkan layar
+
+| # | Kebutuhan | Dipakai layar FE |
+|---|---|---|
+| 19 | **Katalog publik:** `GET /events` tanpa login, hanya `published`, filter (kota, tanggal, genre, harga), sort, pagination, `starts_at` (sesi pertama), venue & nama kategori ter-join; `category_ids` terisi; lookup by **slug** | Home, explore, detail event |
+| 20 | **Akun:** `GET/PUT /users/me` (profil `user_profiles`), `GET/PUT` preferensi (sekarang hanya POST sekali), ganti password, lupa/reset password, refresh token, logout; opsional `verify-otp` mengembalikan token | Profile, profiling, forgot/reset password |
+| 21 | **Data ter-join:** booking + `booking_items` + event/sesi/venue/metode bayar (order history); tiket + event/sesi/tier/kursi/venue/holder (e-ticket) | Orders, my tickets, e-ticket, payment success |
+| 22 | **Kolom baru:** `venues.timezone` (IANA), izin keramaian per event | Semua tampilan waktu, wizard & review event admin |
+| 23 | **Upload dokumen privat:** KTP/NIB organizer dan izin keramaian (bukan host gambar publik seperti ImgBB) | Pengajuan organizer, wizard event |
+| 24 | **Area organizer:** dashboard/analytics/penjualan, refund per event, payout milik organizer | Organizer dashboard, analytics, refunds, payouts |
+| 25 | **Area admin:** daftar user + ubah status, ringkasan keuangan/GMV, antrean event pending & verifikasi, kandidat payout dengan angka **dihitung BE** (sekarang `POST /admin/payouts` menerima gross/komisi/net dari client) | Admin dashboard, users, verifications, events, transactions |
+| 26 | **Statistik check-in** per sesi | Gate stats, organizer analytics |
+| 27 | **Notifikasi otomatis** (booking, pembayaran, refund, verifikasi) — sekarang hanya admin yang bisa membuat | Notification center semua role |
+| 28 | **Wizard event:** endpoint batch kursi (grid 26×60 = 1.560 request satu per satu) | Create event |
+| 29 | **Client key Midtrans** untuk popup Snap (bila opsi popup dipilih, lihat §2) | Checkout |
+| 30 | File migrasi `down` untuk `000002`/`000003` (`000001.down` kosong) | — |
+
+## 2. Keputusan yang perlu disepakati FE + BE
+
+| Topik | Pilihan | Catatan |
+|---|---|---|
+| **Pembayaran** | (a) Midtrans **Snap** seperti sekarang: metode bayar dipilih di halaman Midtrans, pemilih metode & halaman instruksi VA/QRIS buatan FE tidak dipakai. (b) Midtrans **Core API**: BE mengembalikan nomor VA/QRIS, UX FE yang sudah disetujui tetap dipakai | **Diputuskan 9 Des 2026: (a) Snap popup** (permintaan pemilik BE). Snap dibuat saat `POST /checkout/bookings/:id/pay` tanpa `payment_method_id` (setelah promo, dengan `expiry` = sisa hold), jadi #6 dan #7 tertangani. Status disinkronkan lewat `POST /checkout/bookings/:id/payment-status` + loop 1 menit, tanpa ngrok |
+| **Role baru** | Role organizer diberikan saat approve, tapi roles ada di JWT (tanpa refresh) | Tanpa refresh token, FE meminta user login ulang setelah approve |
+| **Webhook di lokal** | Midtrans tidak bisa menjangkau `localhost` | Untuk tes lokal: tunnel (ngrok) atau konfirmasi manual admin `PUT /checkout/payments/:id` |
+
+## 3. Sudah beres di backend (sampai `5261fe0`)
+
+- Tiket terbit saat payment `success` (webhook Midtrans atau konfirmasi manual admin).
+- Webhook Midtrans dengan verifikasi signature; refund lewat Midtrans.
+- Role `organizer` diberikan saat organizer/dokumen di-approve; `GET /organizers` = organizer milik user (admin: semua).
+- Booking kedaluwarsa **1 jam** (sesuai kesepakatan), job tiap menit melepas stok cart & booking kedaluwarsa; cancel melepas stok.
+- Platform fee dihitung dari `commission_settings`.
+- Pembeli hanya bisa membatalkan booking (tidak bisa set `paid`); organizer tidak bisa self-approve; kepemilikan event dicek; status event hanya admin; `user_id`/`organizer_id` dari token.
+- Tiket `transferred` tidak bisa di-scan ulang.
+- CORS (`CORS_ALLOWED_ORIGINS`) dan upload gambar (lihat §5).
+- `.env` lokal sudah berisi `JWT_SECRET`, `SMTP_USERNAME`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME`, `KONSERA_FE_URL` (26 Nov). Belum ada `IMAGE_UPLOAD_*` dan `MIDTRANS_*`.
+
+## 4. Fakta dasar backend
 
 | Hal | Nilai |
 |---|---|
-| Lokasi | `../konsera-backend` (sibling folder repo ini). Go + Gin, `database/sql` (tanpa ORM) |
-| Base URL lokal | `http://localhost:8080`, **tanpa** prefix `/api/v1`. Swagger: `/swagger/index.html`. Health: `/ping` |
-| Envelope | `{ success, message, data?, error? }`. **Tidak ada `meta`/pagination** di endpoint mana pun |
-| Status error | Hampir semua error → 400 dengan `message` = teks error Go (mis. `"[ERROR] Invalid email or password"`). `sql.ErrNoRows` → 404 di beberapa handler. Tidak ada kode `ERR_*` |
-| Auth | Header `Authorization: Bearer <jwt>` saja. JWT HS256, **15 menit**, tanpa refresh token, tanpa logout. Claims: `user_id, name, email, roles[]` |
-| CORS | **Tidak ada middleware CORS**. Browser tidak bisa memanggil langsung dari `localhost:3000` → pakai BFF/proxy Next |
-| Publik | Hanya `/auth/*` (kecuali preferences), `/ping`, `/swagger`. **Semua endpoint lain wajib login**, termasuk `GET /events` |
+| Lokasi | `../konsera-backend`. Go + Gin, `database/sql` (tanpa ORM). Database PostgreSQL di Aiven (remote) |
+| Base URL lokal | `http://localhost:8080`, **tanpa** prefix `/api/v1`. Swagger `/swagger/index.html`. Health `/ping` |
+| Envelope | `{ success, message, data?, error? }`. **Tanpa `meta`/pagination** |
+| Status error | Hampir semua error 400 dengan `message` teks Go (mis. `"[ERROR] Invalid email or password"`); `sql.ErrNoRows` → 404; 403 untuk bukan pemilik; tanpa kode `ERR_*` |
+| Auth | Header `Authorization: Bearer <jwt>`. HS256, **15 menit**, tanpa refresh/logout. Claims `user_id, name, email, roles[]` |
+| Publik | Hanya `/auth/*` (kecuali preferences), `/ping`, `/swagger`, webhook Midtrans. Selainnya wajib login, termasuk `GET /events` |
 | Rate limit | Login 5/menit, auth lain 20/menit, sisanya 60/menit per IP |
-| Env yang dibaca | `DB_*`, `JWT_SECRET`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_NAME`, `SMTP_FROM_EMAIL`, `KONSERA_FE_URL` |
-| Masalah env (per 24 Nov) | `.env` backend tidak punya `JWT_SECRET` dan `KONSERA_FE_URL`; memakai `SMTP_EMAIL` padahal kode membaca `SMTP_USERNAME`/`SMTP_FROM_*` |
-| Seed migrasi | Roles (`super_admin, admin_event, organizer, customer, gatekeeper`) + `commission_settings` global 7.5%. Belum ada admin, payment method, kategori |
-| Migrasi | `000001` (schema lengkap), `000002`, `000003` (soft delete). File `down` 000002/000003 tidak ada, `000001.down` kosong |
+| Env dibaca kode | `DB_*`, `JWT_SECRET`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_NAME`, `SMTP_FROM_EMAIL`, `KONSERA_FE_URL`, `CORS_ALLOWED_ORIGINS`, `IMAGE_UPLOAD_PATH`, `IMAGE_UPLOAD_API_KEY`, `MIDTRANS_*`. `SMTP_EMAIL` **tidak** dibaca kode |
+| Seed | Roles (`super_admin, admin_event, organizer, customer, gatekeeper`), `commission_settings` global 7.5%. Belum ada akun admin, payment method, kategori |
 
-## 1. Masalah backend yang memutus alur (blocker)
+## 5. Kontrak per domain (backend sekarang vs frontend)
 
-| # | Masalah | Lokasi backend | Dampak ke FE |
-|---|---|---|---|
-| 1 | **Tiket tidak pernah dibuat.** Tidak ada `INSERT INTO tickets` di seluruh kode | — | My tickets, e-ticket, QR, transfer, gate selalu kosong |
-| 2 | **Pembayaran tidak bisa dikonfirmasi.** Tidak ada gateway/webhook. `PUT /checkout/payments/:id` khusus admin, tapi query memfilter `b.user_id = <admin>` → admin hanya bisa mengubah payment booking miliknya sendiri | `repository/checkout/payment_repository.go` `UpdatePayment` | Booking tidak pernah `paid`; trigger `deduct_inventory_after_payment` tak pernah jalan |
-| 3 | **Role `organizer` tidak pernah diberikan.** Role hanya ditambahkan saat register (`customer`). Approve verifikasi tidak menambah role | `services/user/user_services.go`, `services/organizer` | Organizer yang sudah disetujui tetap tidak bisa membuat venue/event (`RequireRole("organizer", …)`) |
-| 4 | **Login & register gagal bila email gagal.** Login menolak bila email notifikasi login gagal; register mengirim OTP di dalam transaksi | `services/user/user_services.go` `Login`, `CreateUser` | Tanpa SMTP yang benar, auth mati total |
-| 5 | **`held_count` bocor.** Cart kedaluwarsa, booking dibatalkan/kedaluwarsa tidak mengembalikan stok; tidak ada job yang menandai booking `expired` | `repository/checkout/checkout_repository.go` | Kuota tampak habis seiring waktu; status `expired` tak pernah muncul |
-| 6 | **Platform fee selalu 0** meski `commission_settings` 7.5% ada | `Checkout()` | Total checkout tidak sesuai PRD |
-| 7 | **`GET /events` mengembalikan semua event** (draft & milik siapa pun), tanpa filter/pagination/venue/kategori/tanggal; `category_ids` tidak diisi saat dibaca | `repository/event/event_repository.go` | Katalog/home tidak bisa dipakai apa adanya |
-| 8 | `Checkout()` saat cart kosong: `MIN(held_until)` = NULL → error scan, bukan "cart is empty" | `checkout_repository.go` | Pesan error tidak ramah |
+Kolom FE menunjukkan keadaan `src/types/*` sekarang. Nama yang maknanya sama sudah diselaraskan di FE (promo `usage_count/valid_from/valid_until/fixed_amount`, review `visible`, artist `photo_url`, session `session_name`, payment method `type`, payout `scheduled_at`, refund `created_at`).
 
-## 2. Celah keamanan (harus diperbaiki di backend)
-
-1. `PUT /checkout/bookings/:id {"status":"paid"}`: pembeli bisa menandai pesanannya sendiri lunas.
-2. `PUT /organizers/:id {"verification_status":"approved"}`: organizer bisa menyetujui dirinya sendiri.
-3. `PUT /events/:id`: tanpa cek kepemilikan (organizer mana pun bisa mengubah event siapa pun) dan tanpa validasi transisi status (bisa langsung `published`). `POST /events` menerima `organizer_id` dari body.
-4. `POST /organizers` menerima `user_id` dari body, bukan dari token.
-5. `GET /organizers` terbuka untuk semua user login, termasuk data rekening bank.
-6. Check-in: tiket berstatus `transferred` tidak pernah diubah ke `checked_in` (`UPDATE … WHERE status='issued'`) → **bisa di-scan berulang**.
-7. `qr_token` statis (tidak berotasi) dan ikut terkirim di response tiket.
-8. `PUT /community/reviews/:id` menerima `status` dari pemilik review (pemilik bisa mengubah status review sendiri).
-
-## 3. Perbedaan schema per domain
-
-Sumber FE: `src/types/*`. Sumber BE: `internal/models/*` + `internal/DTO/*`.
-
-| Domain | Frontend | Backend |
+| Domain | Backend | Frontend / status |
 |---|---|---|
-| Envelope | `data, meta, errors` | `data, error`; tanpa `meta` |
-| User / Session | `UserSchema { full_name, avatar_url, phone, created_at }`, `SessionSchema { roles, organizer_id }` | Login → `{ token, user: { id, profile_id, name, email, phone, auth_provider, provider_uid, status } }`. Roles hanya di JWT. Tanpa `organizer_id`, tanpa `/users/me`. Profil (`user_profiles`: full_name, avatar_url, date_of_birth, gender, address_line, city, province, postal_code, country) tidak punya endpoint baca/ubah |
-| Register | Form: name, email, password (+ confirm) | `{ full_name, email, phone, password }` — **`phone` wajib** |
-| Verify OTP | `/verify-otp?email=` | `POST /auth/verify-otp { profile_id, code:int }` (profile_id dari response register). OTP berlaku 5 menit. `POST /auth/resend-otp { profile_id }` |
-| Preferensi | GET/PUT, `favorite_genres`, `notify_*` | Hanya `POST /auth/users/preferences` (INSERT sekali; panggilan kedua gagal karena unique `user_id`). Ada `marketing_opt_in`. Tidak ada kolom artis favorit |
-| Venue | `timezone`, `latitude/longitude` wajib | Tanpa timezone. Ada `address, province, country`; lat/long nullable |
-| Event | `venue` (objek), `categories: string[]`, `banner_url`, `starts_at`; URL pakai **slug** | `venue_id`, `organizer_id`, `category_ids` (tidak terisi saat dibaca), `is_featured`, `terms_and_conditions`, `refund_policy`, `rejection_reason`, `approved_at`. `description`/`poster_url`/`min_price`/`max_price` nullable. Tanpa `starts_at`. Lookup hanya by **id** |
-| Session | `{ name, start_at, end_at, artists[] }` | `{ session_name?, start_at, end_at, gate_open_at, gate_close_at, status }`. Lineup lewat `GET /sessions/:id/artists` → `{ artist_id, role, performance_order, stage_time }` saja |
-| Artist | `image_url` | `photo_url`, `bio` |
-| Ticket tier | `available_quota` | Tidak ada. Kuota di `GET /ticket-tiers/:tier_id/inventory` per sesi (`total_quota, sold_count, held_count`). Ada `sale_start_at, sale_end_at` |
-| Venue section / seat | sesuai | sesuai (sections & seats di bawah `/venues/:id/...`). Tidak ada endpoint ketersediaan kursi (seat-map) |
-| Cart | `unit_price, line_total, held_until` | `{ id, ticket_tier_id, event_session_id, seat_id?, quantity, held_until }`; hold **15 menit**; maks 6 per item (bukan per transaksi) |
-| Booking | `items[]`; URL pakai **booking_code** | Tanpa `items` (booking_items tidak diekspos). Ada `event_id, promo_code_id, paid_at, cancelled_at, created_at`. Lookup by id. `POST /checkout/bookings { event_id }` mengambil **semua** cart aktif untuk event itu |
-| Order history (`UserOrder`) | event, sesi, venue, metode bayar, refund ter-join | `GET /checkout/bookings` = baris `bookings` mentah |
-| Payment method | `{ code, name, category(enum) }` | `{ id, name, type(string bebas), provider, is_active, icon_url }` |
-| Payment | `payment_url, va_number, qr_string, expires_at` | `{ booking_id, payment_method_id, provider_transaction_id?, amount, status, expires_at?, paid_at? }`. `POST /checkout/payments { booking_id, payment_method_id, amount, expires_at? }` (amount diambil dari booking) |
-| Ticket | event, sesi, tier, kursi, venue, holder, `qr_code_url` | `{ id, booking_item_id, owner_user_id, ticket_code, qr_token, qr_token_updated_at, status, watermark_user_hash, issued_at }` |
-| Transfer | `{ to_email }`, langsung berlaku | `POST /tickets/:id/transfers { to_user_id }` → `pending`; penerima `PUT /ticket-transfers/:id { status: accepted/rejected/cancelled }`. Tanpa kunci H-1. Tanpa lookup user by email |
-| Check-in | kirim token QR; hasil `success/duplicate/invalid/expired` | `POST /check-ins { ticket_id, event_session_id, result(wajib, diabaikan server), device_id?, is_offline_sync?, scanned_at? }`. Hasil: `success, duplicate, invalid, expired, not_yet_open, closed`. `GET /check-ins?ticket_id=` saja; tidak ada statistik |
-| Promo | `discount_type: fixed`, `used_count`, `starts_at/ends_at`, `usage_limit` wajib, `status` | `fixed_amount`, `usage_count`, `valid_from/valid_until`, `usage_limit` nullable, tanpa `status`, tanpa `organizer_id`. `event_id = null` = **berlaku di seluruh platform**. Pasang promo: `POST /checkout/bookings/:id/promo { code }` → `PromoCodeUsage` |
-| Review | `user_full_name`, status `published/hidden` | `{ event_id, user_id, booking_id, rating, comment?, photo_urls?, status: visible/hidden/reported }`. `GET /community/reviews?event_id=` (termasuk yang hidden) |
-| Favorit | cookie demo | `GET/POST /community/favorites`, `DELETE /community/favorites/:event_id` — **cocok**, hanya berisi `event_id` |
-| Refund | `reason` enum, `note`, `eligible`, `deadline`, `rejection_reason` | `POST /checkout/refunds { booking_id, payment_id, amount, reason? }`; status `requested/approved/rejected/processed`; keputusan oleh admin; tanpa kolom alasan penolakan |
-| Notification | `{ type, title, body, link, is_read }` | `{ channel, title?, body?, status?, metadata?, read_at?, template_id? }`. Tandai dibaca: `PUT /notifications/:id { read: true }`. Sistem tidak pernah membuat notifikasi otomatis |
-| Organizer | `OrganizerSchema` (sesuai) | sesuai + `tax_id`, rekening bank, `commission_rate_override`. Tidak ada "organizer milik saya" (harus list semua lalu filter `user_id`) |
-| Dokumen organizer | `id_card`, `business_license`, upload file | `POST /organizers/:id/verifications { document_type, document_url(URL) }`. **Tidak ada endpoint upload file** |
-| Payout | `commission_rate_percent, is_estimate`, 3 status | 5 status (+`failed`, `on_hold`). `POST /admin/payouts` wajib mengirim `gross_amount, commission_amount, net_amount, scheduled_at` (FE dilarang menghitung uang) |
-| Komisi | — | CRUD `/admin/commissions` tersedia |
-| Mata uang | `formatPrice` USD | NUMERIC; template email Rupiah. **Keputusan user: pakai Rupiah** |
+| Register | `POST /auth/register { full_name, email, phone, password }` → `UserResponse { id, profile_id, name, email, phone, status }` | ✅ Terhubung (field phone ditambahkan) |
+| Verify / resend OTP | `POST /auth/verify-otp { profile_id, code:int }`, `POST /auth/resend-otp { profile_id }`. OTP 5 menit | ✅ Terhubung (`profile_id` di cookie httpOnly 30 menit) |
+| Login | `POST /auth/login { email, password }` → `{ token, user }` | ✅ Terhubung (token di cookie httpOnly, redirect per role) |
+| Preferensi | Hanya `POST /auth/users/preferences` (sekali) | Belum dipakai (profiling) |
+| Venue | Tanpa timezone; lat/long nullable; ada `address, province, country` | FE butuh `timezone` (#22) |
+| Event | `venue_id`, `organizer_id`, `category_ids` (kosong saat dibaca), tanpa `starts_at`, lookup by id. `POST /events` tanpa `organizer_id`; poster/banner via `POST /events/:id/images` | FE butuh venue/kategori/`starts_at`/slug (#19) |
+| Session | `{ session_name?, start_at, end_at, gate_open_at, gate_close_at, status }`; lineup terpisah `GET /sessions/:id/artists` → `{ artist_id, role, performance_order, stage_time }` | Nama sudah sama; FE menempelkan `artists[]` |
+| Ticket tier | Tanpa `available_quota`; kuota di `GET /ticket-tiers/:tier_id/inventory` per sesi | FE memakai `available_quota` |
+| Cart | `{ id, ticket_tier_id, event_session_id, seat_id?, quantity, held_until }`, hold 15 menit, maks 6 per item | FE memakai `unit_price, line_total` |
+| Booking / checkout | `POST /checkout/bookings { event_id }` → `{ booking, snap_token, redirect_url }`; tanpa `items`; lookup by id; promo `POST /checkout/bookings/:id/promo { code }` | Bergantung keputusan §2 |
+| Payment | `{ booking_id, payment_method_id, provider_transaction_id?, amount, status, expires_at?, paid_at? }`; tanpa VA/QRIS | FE memakai `va_number, qr_string` |
+| Ticket | `{ id, booking_item_id, owner_user_id, ticket_code, qr_token, qr_token_updated_at, status, watermark_user_hash, issued_at }` | FE butuh data ter-join (#21) |
+| Transfer | `POST /tickets/:id/transfers { to_user_id }` → `pending`; `PUT /ticket-transfers/:id { status }` | FE: `to_email`, langsung berlaku (#15) |
+| Check-in | `POST /check-ins { ticket_id, event_session_id, result, … }`; hasil `success, duplicate, invalid, expired, not_yet_open, closed`; `GET /check-ins?ticket_id=` | FE: 4 hasil, kirim token QR (#16) |
+| Promo | `usage_limit` nullable, tanpa `status`, tanpa pemilik | FE: `status` dihitung, milik organizer (#17) |
+| Review | `{ event_id, user_id, booking_id, rating, comment?, photo_urls?, status }`; foto `POST /community/reviews/:id/photos` (mengganti semua) | FE butuh nama penulis |
+| Favorit | `GET/POST /community/favorites`, `DELETE /community/favorites/:event_id` | ✅ Cocok (belum dipakai, FE masih cookie demo) |
+| Refund | `POST /checkout/refunds { booking_id, payment_id, amount, reason? }`; status `requested/approved/rejected/processed` | FE: alasan enum, kelayakan dari BE (#14) |
+| Notification | `{ channel, title?, body?, status?, metadata?, read_at? }`; tandai dibaca `PUT /notifications/:id { read: true }` | FE: `type, link, is_read` |
+| Organizer | `POST /organizers` tanpa `user_id`; `GET /organizers` = milik user; verifikasi `{ document_type, document_url }` | Upload dokumen belum ada (#23) |
+| Payout | 5 status (`scheduled, processing, paid, failed, on_hold`); angka dikirim client | FE: angka dari BE (#25) |
+| Mata uang | NUMERIC, email & Midtrans dalam Rupiah | Keputusan: Rupiah (FE `formatPrice` masih USD) |
 
-**Sudah cocok:** enum status event/booking/payment/ticket/user/organizer, field uang booking, venue sections & seats, organizer + organizer_verifications, favorites, `gate_open_at/gate_close_at` per sesi.
+### Endpoint upload
 
-## 4. Alur yang bertentangan dengan keputusan user (memory.md §7)
+Semua `multipart/form-data`, maks **5 MB**, `jpeg/png/webp/gif`, disimpan ke ImgBB (URL publik). Butuh `IMAGE_UPLOAD_PATH` & `IMAGE_UPLOAD_API_KEY`.
 
-| Aturan yang disepakati | Backend sekarang |
+| Endpoint | Field | Siapa |
+|---|---|---|
+| `POST /users/me/avatar` | `file` | user login |
+| `POST /events/:id/images` | `poster`, `banner` | pemilik event / admin |
+| `POST /artists` (multipart) | `photo` + `name`, `bio` | organizer/admin |
+| `POST /artists/:id/photo` | `file` | organizer/admin |
+| `POST /event-categories/:id/icon` | `file` | organizer/admin |
+| `POST /payment-methods/:id/icon` | `file` | admin |
+| `POST /community/reviews/:id/photos` | `files` (banyak) | pemilik review |
+
+## 6. Status konsumsi API di frontend
+
+| Area | Status |
 |---|---|
-| Pesanan belum dibayar kedaluwarsa **1 jam** | `hold_expires_at` booking = hold cart (**15 menit**); tidak ada job expiry |
-| Transfer langsung berlaku, tidak bisa dibatalkan, terkunci H-1 | Ada langkah accept/reject/cancel; tanpa kunci H-1 |
-| Refund penuh per pesanan, diputuskan **organizer**, tutup 7 hari sebelum acara, ditolak bila ada tiket ditransfer | User mengisi nominal; keputusan admin; aturan 7 hari & transfer tidak dicek |
-| Review hanya penonton yang sudah check-in, setelah event selesai, maks 3 foto; moderasi admin | Tanpa cek kehadiran/waktu/jumlah foto. Admin **tidak bisa** menyembunyikan review orang lain (query memfilter `user_id = pemanggil`) |
-| Promo milik organizer; yang sudah dipakai tidak bisa diedit/dihapus | Promo tanpa pemilik; edit/hapus tidak dibatasi |
-| Verifikasi 2 level: KYC organizer + izin keramaian per event | Tidak ada kolom izin keramaian. Approve organizer tidak memberi role |
-| Event yang di-approve admin langsung publish; setelah publish hanya banner & deskripsi bisa diedit | Status diubah bebas lewat `PUT /events/:id`; tidak ada pembatasan field |
-| Gatekeeper dibuat organizer, ditugaskan per event | Tidak ada endpoint buat akun gatekeeper / penugasan; `POST /check-ins` tidak cek penugasan |
-| Zona waktu venue (IANA) | Venue tanpa timezone |
-
-Catatan urutan alur yang berubah di FE:
-- **Checkout:** `POST /checkout/carts` (per tier/sesi) → `POST /checkout/bookings { event_id }` → (opsional) `POST /checkout/bookings/:id/promo` → `GET /checkout/payment-methods` → `POST /checkout/payments`.
-- **Wizard event** harus memanggil berurutan: venue → section → **kursi satu per satu** (grid 26×60 = 1.560 request) → event → sesi → artis → lineup → tier → inventory per tier per sesi. Perlu endpoint batch dari backend.
-
-## 5. Layar FE yang belum punya endpoint
-
-- **Akun:** `/users/me` (GET/PUT profil), ganti password, lupa/reset password, refresh token, GET/PUT preferensi, OAuth Google/Apple.
-- **Event publik:** filter/pencarian/pagination, featured, lookup by slug, seat-map dengan ketersediaan.
-- **Organizer:** organizer milik saya, dashboard/analytics/penjualan, refund per event organizer, gatekeeper (CRUD + penugasan), payout milik organizer, submit event untuk review.
-- **Admin:** daftar user + ubah status (suspend/ban), ringkasan keuangan/GMV, antrean event pending, antrean verifikasi organizer, refund force majeure, kandidat payout (angka dihitung BE).
-- **Transaksi & tiket:** detail booking_items, data tiket ter-join (event/sesi/tier/venue/holder), QR dinamis, statistik check-in, invoice PDF.
-- **Upload file:** dokumen organizer, poster, banner, foto review, izin keramaian.
-
-## 6. Usulan permintaan ke tim backend (urut prioritas)
-
-1. Lengkapi `.env` (`JWT_SECRET`, `KONSERA_FE_URL`, nama variabel SMTP) dan jangan gagalkan login bila email notifikasi gagal.
-2. Konfirmasi pembayaran (webhook gateway atau endpoint simulasi untuk UKK) + **terbitkan tiket** saat payment `success`.
-3. Tutup celah §2 (status booking oleh pembeli, self-approve organizer, kepemilikan event, `user_id`/`organizer_id` dari token, check-in tiket transferred).
-4. Beri role `organizer` saat verifikasi disetujui; endpoint "organizer milik saya".
-5. Lepas `held_count` + job expiry booking (1 jam sesuai keputusan); hitung platform fee dari `commission_settings`.
-6. `GET /events` publik untuk event `published` + filter, pagination, venue, kategori, tanggal mulai; lookup by slug.
-7. Endpoint ter-join untuk layar berat: kartu event, order history, e-ticket.
-8. `/users/me`, update preferensi, ganti/lupa password, refresh token.
-9. Endpoint upload file.
-10. Sisanya (§5) sesuai urutan fitur yang dikerjakan.
-
-## 7. Yang bisa dikonsumsi FE sekarang (setelah env backend benar)
-
-- **Auth:** register (tambah field phone di form, simpan `profile_id` untuk OTP), verify/resend OTP, login (token disimpan di httpOnly cookie lewat BFF), simpan preferensi sekali saat profiling.
-- **Baca event:** list (perlu filter `published` di FE sementara — konfirmasi ke user dulu), detail, sesi, lineup + artis, tier, inventory.
-- **Favorit:** list/tambah/hapus.
-- **Notifikasi:** list, detail, tandai dibaca, hapus.
-- **Pengajuan organizer:** create organizer + verifikasi (tanpa upload file; butuh URL dokumen).
-- **Venue/section/seat** untuk wizard (setelah role organizer beres).
+| Register, verify OTP, resend OTP, login | ✅ Terhubung (menunggu backend bisa dijalankan untuk uji end-to-end) |
+| Forgot / reset password | ⛔ Endpoint belum ada (#20) |
+| Middleware / guard per role, logout | Berikutnya (FE) |
+| Event read, favorit, notifikasi, pengajuan organizer | Bisa dikerjakan setelah auth teruji |
+| Checkout & pembayaran | Menunggu keputusan §2 dan perbaikan #6–#8 |
+| Tiket, transfer, gate, refund, area organizer & admin | Menunggu P1/P2 terkait |

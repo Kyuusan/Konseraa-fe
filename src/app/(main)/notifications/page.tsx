@@ -1,11 +1,11 @@
-import { getNotifications } from "@/__fixtures__/notifications";
-import { getCurrentSession } from "@/__fixtures__/session";
 import { NotificationCenter } from "@/components/accountComponent/notificationCenter";
 import { PageHeader } from "@/components/userComponent/shared/pageHeader";
+import { getNotifications } from "@/lib/api/notifications";
+import { requireMe } from "@/lib/auth/currentUser";
 
 export default async function Page() {
-  const session = await getCurrentSession();
-  const isOrganizer = session.roles.includes("organizer");
+  const [me, notifications] = await Promise.all([requireMe("/notifications"), getNotifications()]);
+  const isOrganizer = me.roles.includes("organizer");
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -14,7 +14,7 @@ export default async function Page() {
         title="Notifications"
         description={isOrganizer ? "Your bookings and your events as an organizer, in one place." : "Bookings, reminders and updates on your events."}
       />
-      <NotificationCenter notifications={getNotifications(isOrganizer ? "organizer" : "customer")} />
+      <NotificationCenter notifications={notifications} />
     </div>
   );
 }

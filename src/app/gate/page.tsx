@@ -1,20 +1,22 @@
-import { getCheckInStats, getDemoCodes } from "@/__fixtures__/checkIns";
 import { GateConsole } from "@/components/gateComponent/gateConsole";
+import { requireReadyGatekeeper } from "@/components/gateComponent/requireGatekeeper";
 import { resolveGateSession } from "@/components/gateComponent/resolveGateSession";
 import { SessionPicker } from "@/components/gateComponent/sessionPicker";
 import { param } from "@/components/userComponent/checkout/checkoutParams";
 import { EmptyState } from "@/components/userComponent/shared/emptyState";
+import { getCheckInStats } from "@/lib/api/gate";
 import { formatNumber } from "@/lib/format";
 
 type PageProps = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 export default async function Page({ searchParams }: PageProps) {
+  await requireReadyGatekeeper();
   const { sessions, session } = await resolveGateSession(param(await searchParams, "session"));
   if (!session) {
     return <EmptyState title="No events assigned" description="Ask the organizer to assign you to an event." />;
   }
 
-  const stats = getCheckInStats(session.id);
+  const stats = await getCheckInStats(session.id);
 
   return (
     <div className="space-y-6">
@@ -27,11 +29,7 @@ export default async function Page({ searchParams }: PageProps) {
           </p>
         )}
       </div>
-      <GateConsole
-        key={session.id}
-        session={session}
-        demoCodes={process.env.NODE_ENV === "production" ? null : getDemoCodes(session.id)}
-      />
+      <GateConsole key={session.id} session={session} />
     </div>
   );
 }

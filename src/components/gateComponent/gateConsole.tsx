@@ -1,10 +1,9 @@
 "use client";
 
 import { RefreshCw, Wifi, WifiOff } from "lucide-react";
-import { type SubmitEvent, useState } from "react";
-import { checkInTicket, normalizeScan } from "@/__fixtures__/checkIns";
+import { type SubmitEvent, useRef, useState } from "react";
+import { checkInAction } from "@/app/gate/actions";
 import { Button } from "@/components/animate-ui/components/buttons/button";
-import { Switch } from "@/components/animate-ui/components/radix/switch";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { StatusBadge } from "@/components/userComponent/shared/statusBadge";
@@ -18,62 +17,82 @@ import type { GateSession } from "./gateSessions";
 import { QrScanner } from "./qrScanner";
 import { type ScanFeedback, ScanResultPanel } from "./scanResultPanel";
 
-type HistoryItem = { id: string; code: string; result: CheckInResult | "queued"; at: string };
+type HistoryItem = { id: string; code: string; result: CheckInResult | "queued" | "error"; at: string };
+/** A scan taken while offline, sent later with the time it was taken. */
+type QueuedScan = { token: string; scanned_at: string };
 
-interface GateConsoleProps {
-  session: GateSession;
-  /** Development only: codes that give each result, to try without a phone. */
-  demoCodes: { label: string; code: string }[] | null;
-}
+/** The same QR read twice in a row by the camera within this window counts once. */
+const REPEAT_MS = 3000;
 
-export function GateConsole({ session, demoCodes }: GateConsoleProps) {
+export function GateConsole({ session }: { session: GateSession }) {
   const now = useNow();
   const online = useOnline();
   const [feedback, setFeedback] = useState<ScanFeedback | null>(null);
-  const [admitted, setAdmitted] = useState<string[]>([]);
-  const [queue, setQueue] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [queue, setQueue] = useState<QueuedScan[]>([]);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [manualCode, setManualCode] = useState("");
-  const [ignoreWindow, setIgnoreWindow] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const lastScan = useRef<{ token: string; at: number } | null>(null);
 
   const opensAt = Date.parse(session.gate_opens_at);
   const closesAt = Date.parse(session.gate_closes_at);
   const gateOpen = now !== null && now >= opensAt && now <= closesAt;
-  const canScan = gateOpen || ignoreWindow;
   const time = (iso: string) => formatDateTime(iso, session.time_zone, { hour: "numeric", minute: "2-digit" });
   const record = (code: string, result: HistoryItem["result"]) =>
     setHistory((current) => [{ id: crypto.randomUUID(), code, result, at: new Date().toISOString() }, ...current].slice(0, 8));
 
-  // Stands in for POST /check-ins; offline scans wait in a local queue (PRD §5.5).
-  function processScan(raw: string, admittedSoFar = admitted) {
-    const code = normalizeScan(raw);
-    if (!code || !canScan) return admittedSoFar;
-
-    if (!online) {
-      setQueue((current) => (current.includes(code) ? current : [...current, code]));
-      setFeedback({ queued: true, ticket_code: code });
-      record(code, "queued");
-      return admittedSoFar;
+  /** POST /check-ins. Returns false when the scan never reached the backend and may be sent again. */
+  async function send(scan: QueuedScan, offline: boolean) {
+    const answer = await checkInAction({
+      session_id: session.id,
+      qr_token: scan.token,
+      ...(offline ? { scanned_at: scan.scanned_at } : {}),
+    });
+    if (!answer.ok) {
+      setError(answer.error);
+      record("Not checked", "error");
+      return !answer.retry;
     }
-
-    const outcome = checkInTicket(code, session.id, admittedSoFar);
-    const next = outcome.result === "success" ? [...admittedSoFar, outcome.ticket_code] : admittedSoFar;
-    setAdmitted(next);
-    setFeedback(outcome);
-    record(outcome.ticket_code, outcome.result);
-    signalResult(outcome.result);
-    return next;
+    setError(null);
+    setFeedback(answer.outcome);
+    record(answer.outcome.ticket?.ticket_code ?? "Unknown code", answer.outcome.result);
+    signalResult(answer.outcome.result);
+    return true;
   }
 
-  function syncQueue() {
-    // Each queued code is checked against the codes admitted before it.
-    queue.reduce((admittedSoFar, code) => processScan(code, admittedSoFar), admitted);
-    setQueue([]);
+  // Offline scans wait in a local queue (PRD §5.5); the backend still decides each one.
+  async function processScan(raw: string) {
+    const token = raw.trim();
+    if (!token) return;
+    const at = Date.now();
+    if (lastScan.current?.token === token && at - lastScan.current.at < REPEAT_MS) return;
+    lastScan.current = { token, at };
+
+    const scan = { token, scanned_at: new Date(at).toISOString() };
+    if (!online) {
+      setQueue((current) => (current.some((item) => item.token === token) ? current : [...current, scan]));
+      setFeedback({ queued: true });
+      record("Offline scan", "queued");
+      return;
+    }
+    await send(scan, false);
+  }
+
+  async function syncQueue() {
+    setSyncing(true);
+    const left: QueuedScan[] = [];
+    // One at a time, oldest first, so duplicates are judged in scan order.
+    for (const scan of queue) {
+      if (!(await send(scan, true))) left.push(scan);
+    }
+    setQueue(left);
+    setSyncing(false);
   }
 
   function handleManual(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    processScan(manualCode);
+    void processScan(manualCode);
     setManualCode("");
   }
 
@@ -94,9 +113,9 @@ export function GateConsole({ session, demoCodes }: GateConsoleProps) {
             {queue.length} waiting to sync
           </span>
           {online && queue.length > 0 && (
-            <Button size="sm" hoverScale={1} onClick={syncQueue} className="rounded-full">
+            <Button size="sm" hoverScale={1} onClick={() => void syncQueue()} disabled={syncing} className="rounded-full">
               <RefreshCw aria-hidden="true" />
-              Sync now
+              {syncing ? "Syncing…" : "Sync now"}
             </Button>
           )}
         </div>
@@ -112,47 +131,28 @@ export function GateConsole({ session, demoCodes }: GateConsoleProps) {
           </div>
         )}
 
-        {demoCodes && (
-          <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-dashed border-warning/50 px-4 py-3 text-sm">
-            <div className="flex items-center gap-2">
-              <Switch id="ignore-window" checked={ignoreWindow} onCheckedChange={setIgnoreWindow} />
-              <Label htmlFor="ignore-window" className="font-semibold text-warning">
-                Ignore gate hours
-              </Label>
-            </div>
-            <span className="text-text-muted">Development only. Try:</span>
-            {demoCodes.map((demo) => (
-              <Button
-                key={demo.label}
-                variant="outline"
-                size="sm"
-                hoverScale={1}
-                disabled={!canScan}
-                onClick={() => processScan(demo.code)}
-                className="rounded-full"
-              >
-                {demo.label}
-              </Button>
-            ))}
-          </div>
+        {error && (
+          <p role="alert" className="rounded-[20px] border border-danger/40 bg-danger/10 p-4 text-sm font-medium text-danger">
+            {error}
+          </p>
         )}
 
-        <QrScanner onScan={(text) => processScan(text)} disabled={!canScan} />
+        <QrScanner onScan={(text) => void processScan(text)} disabled={!gateOpen} />
 
         <form onSubmit={handleManual} className="mx-auto flex max-w-md gap-2">
           <Label htmlFor="manual-code" className="sr-only">
-            Ticket code
+            QR code text
           </Label>
           <Input
             id="manual-code"
             value={manualCode}
             onChange={(event) => setManualCode(event.target.value)}
-            placeholder="Or type the code, e.g. KNS-NA-30103"
+            placeholder="Or paste the QR code text"
             autoComplete="off"
-            className="h-11 font-mono uppercase"
-            disabled={!canScan}
+            className="h-11 font-mono"
+            disabled={!gateOpen}
           />
-          <Button type="submit" hoverScale={1} disabled={!canScan || !manualCode.trim()} className="h-11 rounded-full px-5 font-semibold">
+          <Button type="submit" hoverScale={1} disabled={!gateOpen || !manualCode.trim()} className="h-11 rounded-full px-5 font-semibold">
             Check
           </Button>
         </form>
@@ -176,6 +176,8 @@ export function GateConsole({ session, demoCodes }: GateConsoleProps) {
                   </span>
                   {item.result === "queued" ? (
                     <span className="text-xs font-semibold text-text-primary/70">Waiting to sync</span>
+                  ) : item.result === "error" ? (
+                    <span className="text-xs font-semibold text-danger">Not sent</span>
                   ) : (
                     <StatusBadge status={item.result} />
                   )}

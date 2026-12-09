@@ -1,6 +1,6 @@
 import Image from "next/image";
 import { notFound } from "next/navigation";
-import { getUserOrder } from "@/__fixtures__/orders";
+import { getOrder, toUserOrder } from "@/lib/api/orders";
 import { RefundRequestForm } from "@/components/userComponent/orders/refundRequestForm";
 import { ButtonLink } from "@/components/userComponent/shared/buttonLink";
 import { EmptyState } from "@/components/userComponent/shared/emptyState";
@@ -13,7 +13,8 @@ type PageProps = { params: Promise<{ bookingCode: string }> };
 
 export default async function Page({ params }: PageProps) {
   const { bookingCode } = await params;
-  const order = getUserOrder(bookingCode);
+  const view = await getOrder(bookingCode);
+  const order = view ? toUserOrder(view) : null;
   if (!order?.refund) notFound();
 
   const { refund } = order;
@@ -30,7 +31,7 @@ export default async function Page({ params }: PageProps) {
 
       {refund.eligible ? (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
-          <RefundRequestForm amount={refund.amount} ticketCount={order.ticket_count} />
+          <RefundRequestForm bookingId={order.id} amount={refund.amount} ticketCount={order.ticket_count} />
 
           <aside aria-label="Order" className="space-y-4">
             <TicketCard className="space-y-4 p-5">

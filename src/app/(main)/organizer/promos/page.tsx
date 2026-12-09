@@ -1,5 +1,5 @@
-import { getOrganizerEvents } from "@/__fixtures__/organizerEvents";
-import { getPromos } from "@/__fixtures__/promos";
+import { getOrganizerEvents } from "@/lib/api/events";
+import { getPromos } from "@/lib/api/promos";
 import { PromoList } from "@/components/organizerComponent/promos/promoList";
 import { requireApprovedOrganizer } from "@/components/organizerComponent/requireApprovedOrganizer";
 import { ButtonLink } from "@/components/userComponent/shared/buttonLink";
@@ -7,7 +7,7 @@ import { PageHeader } from "@/components/userComponent/shared/pageHeader";
 
 export default async function Page() {
   await requireApprovedOrganizer();
-  const eventTitles = Object.fromEntries(getOrganizerEvents().map((event) => [event.id, event.title]));
+  const eventTitles = Object.fromEntries((await getOrganizerEvents()).map((event) => [event.id, event.title]));
 
   return (
     <div className="space-y-8">
@@ -21,7 +21,7 @@ export default async function Page() {
           </ButtonLink>
         }
       />
-      <PromoList promos={getPromos()} eventTitles={eventTitles} />
+      <PromoList promos={await getPromos()} eventTitles={eventTitles} />
     </div>
   );
 }

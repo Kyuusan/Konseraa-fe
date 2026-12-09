@@ -44,6 +44,9 @@ export const ConcertEventSchema = z.object({
   categories: z.array(z.string()),
   /** Not in spec: wide banner for the event detail header (PRD §13.2). */
   banner_url: z.url(),
+  /** Not in spec: the organizer's average review rating (1–5), null until reviewed. */
+  organizer_rating: z.number().min(1).max(5).nullable(),
+  organizer_review_count: z.int().nonnegative(),
   /** Not in spec: first session start, for cards and the date filter. */
   starts_at: IsoDateTime,
 });
@@ -62,6 +65,11 @@ export const TicketTierSchema = z.object({
   venue_section_id: z.uuid().nullable().default(null),
   /** ticket_tiers.is_seated (backend models). */
   is_seated: z.boolean().default(false),
+  /** ticket_tiers.sale_start_at / sale_end_at: outside this window the tier can't be bought. */
+  sale_start_at: IsoDateTime.nullable().default(null),
+  sale_end_at: IsoDateTime.nullable().default(null),
+  /** ticket_tiers.allow_reentry: the gate lets the holder in again after a scan (multi-entry pass). */
+  allow_reentry: z.boolean().default(false),
 });
 export type TicketTier = z.infer<typeof TicketTierSchema>;
 
@@ -100,21 +108,21 @@ export type VenueLayout = z.infer<typeof VenueLayoutSchema>;
 export const ArtistSchema = z.object({
   id: z.uuid(),
   name: z.string(),
-  image_url: z.url(),
+  photo_url: z.url(),
 });
 export type Artist = z.infer<typeof ArtistSchema>;
 
 /** Not in spec (GET /events/{id}/sessions has no schema): mirrors event_sessions. */
 export const EventSessionSchema = z.object({
   id: z.uuid(),
-  name: z.string(),
+  session_name: z.string(),
   start_at: IsoDateTime,
   end_at: IsoDateTime,
   artists: z.array(ArtistSchema),
 });
 export type EventSession = z.infer<typeof EventSessionSchema>;
 
-export const REVIEW_STATUSES = ["published", "hidden"] as const;
+export const REVIEW_STATUSES = ["visible", "hidden"] as const;
 
 /** Not in spec (no review endpoint yet): mirrors the reviews table. */
 export const ReviewSchema = z.object({
@@ -125,7 +133,7 @@ export const ReviewSchema = z.object({
   /** reviews.photo_urls in the backend models (not in the OpenAPI spec). */
   photo_urls: z.array(z.string()).default([]),
   /** reviews.status in the backend models: admins hide reviews that break the rules. */
-  status: z.enum(REVIEW_STATUSES).default("published"),
+  status: z.enum(REVIEW_STATUSES).default("visible"),
   created_at: IsoDateTime,
 });
 export type Review = z.infer<typeof ReviewSchema>;

@@ -1,6 +1,8 @@
 "use client";
 
+import { Switch } from "@/components/animate-ui/components/radix/switch";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { SectionMap } from "@/components/userComponent/shared/sectionMap";
 import { MAX_TICKETS_PER_TRANSACTION, TIER_TYPE_LABELS } from "@/lib/constants";
 import { formatNumber } from "@/lib/format";
@@ -36,7 +38,7 @@ export function TicketsStep({ value, errors, capacity, sections, onChange }: Tic
 
   return (
     <div className="space-y-6">
-      <FormSection id="tickets" title="Ticket tiers" description="Prices are in USD. Each tier's quota is available in every session.">
+      <FormSection id="tickets" title="Ticket tiers" description="Prices are in Rupiah (IDR). Each tier's quota is available in every session.">
         {value.map((tier, index) => {
           const id = (field: string) => `tier-${index}-${field}`;
           const error = (field: string) => errors[`${index}.${field}`];
@@ -76,8 +78,8 @@ export function TicketsStep({ value, errors, capacity, sections, onChange }: Tic
                 </FormField>
               </div>
               <div className="grid gap-5 sm:grid-cols-3">
-                <FormField id={id("price")} label="Price (USD)" error={error("price")}>
-                  <Input {...number("price")} inputMode="decimal" min={0} step="0.5" />
+                <FormField id={id("price")} label="Price (IDR)" error={error("price")}>
+                  <Input {...number("price")} inputMode="numeric" min={0} step="1000" />
                 </FormField>
                 <FormField id={id("quota")} label="Quota per session" error={error("quota")}>
                   <Input {...number("quota")} inputMode="numeric" min={1} />
@@ -90,6 +92,42 @@ export function TicketsStep({ value, errors, capacity, sections, onChange }: Tic
                 >
                   <Input {...number("max_per_transaction")} inputMode="numeric" min={1} max={MAX_TICKETS_PER_TRANSACTION} />
                 </FormField>
+              </div>
+              <div className="grid gap-5 sm:grid-cols-2">
+                <FormField id={id("sale_start")} label="Sales open (optional)" hint="Venue time. Empty: as soon as it's published.">
+                  <Input
+                    id={id("sale_start")}
+                    type="datetime-local"
+                    value={tier.sale_start}
+                    onChange={(event) => update(index, { sale_start: event.target.value })}
+                    className="h-11"
+                  />
+                </FormField>
+                <FormField id={id("sale_end")} label="Sales close (optional)" hint="Empty: until the show starts." error={error("sale_end")}>
+                  <Input
+                    id={id("sale_end")}
+                    type="datetime-local"
+                    value={tier.sale_end}
+                    onChange={(event) => update(index, { sale_end: event.target.value })}
+                    aria-invalid={error("sale_end") ? true : undefined}
+                    className="h-11"
+                  />
+                </FormField>
+              </div>
+              <div className="flex items-start justify-between gap-4 rounded-2xl border border-text-primary/10 p-4">
+                <div className="space-y-0.5">
+                  <Label htmlFor={id("allow_reentry")} className="text-sm font-semibold">
+                    Multi-entry pass
+                  </Label>
+                  <p className="text-sm text-text-primary/70">
+                    The gate lets the holder back in after the first scan, e.g. for multi-day passes.
+                  </p>
+                </div>
+                <Switch
+                  id={id("allow_reentry")}
+                  checked={tier.allow_reentry}
+                  onCheckedChange={(allow_reentry) => update(index, { allow_reentry })}
+                />
               </div>
               {layout.sections.length > 0 && (
                 <FormField id={id("area")} label="Area" hint="Where this ticket gets you in, as shown on the seat map.">

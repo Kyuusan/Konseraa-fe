@@ -1,18 +1,30 @@
 "use client";
 
 import Link from "next/link";
-import { type SubmitEvent, useEffect, useState } from "react";
+import { type SubmitEvent, startTransition, useActionState, useEffect, useState } from "react";
 import { Button } from "@/components/animate-ui/components/buttons/button";
 import { ForgotPasswordSchema } from "@/types/auth";
+import { forgotPasswordAction, type ForgotPasswordState } from "./actions";
 import { AuthHeading, FieldBox, SubmitButton } from "./authUi";
 
 const RESEND_SECONDS = 60;
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
-  const [error, setError] = useState<string>();
-  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [localError, setLocalError] = useState<string>();
   const [secondsLeft, setSecondsLeft] = useState(0);
+  /** Cleared by "Use another one" without waiting for the server. */
+  const [editing, setEditing] = useState(false);
+
+  const [state, submit, pending] = useActionState(
+    async (previous: ForgotPasswordState, formData: FormData) => {
+      const next = await forgotPasswordAction(previous, formData);
+      if (next?.sentTo) setSecondsLeft(RESEND_SECONDS);
+      setEditing(false);
+      return next;
+    },
+    undefined,
+  );
 
   useEffect(() => {
     if (secondsLeft === 0) return;
@@ -20,18 +32,25 @@ export default function ForgotPasswordPage() {
     return () => clearTimeout(timer);
   }, [secondsLeft]);
 
+  function send(address: string) {
+    const formData = new FormData();
+    formData.set("email", address);
+    startTransition(() => submit(formData));
+  }
+
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const result = ForgotPasswordSchema.safeParse({ email });
     if (!result.success) {
-      setError(result.error.issues[0]?.message);
+      setLocalError(result.error.issues[0]?.message);
       return;
     }
-    // Stands in for POST /auth/forgot-password.
-    setError(undefined);
-    setSentTo(result.data.email);
-    setSecondsLeft(RESEND_SECONDS);
+    setLocalError(undefined);
+    send(result.data.email);
   }
+
+  const sentTo = editing ? null : (state?.sentTo ?? null);
+  const error = localError ?? (editing ? undefined : state?.error);
 
   if (sentTo) {
     return (
@@ -46,28 +65,18 @@ export default function ForgotPasswordPage() {
           }
         />
 
-        {process.env.NODE_ENV !== "production" && (
-          <div className="mt-8 rounded-2xl border border-dashed border-warning/50 px-4 py-3 text-sm">
-            <span className="font-semibold text-warning">Development only: </span>
-            <Link
-              href={`/reset-password?token=demo-reset-token&email=${encodeURIComponent(sentTo)}`}
-              className="font-medium text-accent-lime underline-offset-4 hover:underline"
-            >
-              open the link from the email
-            </Link>
-          </div>
-        )}
-
         <div className="mt-8 space-y-2 text-center text-sm text-text-muted">
           <p aria-live="polite">
             Didn&apos;t get it? Check your spam folder or{" "}
-            {secondsLeft > 0 ? (
-              <span className="font-medium text-text-primary">send again in {secondsLeft}s</span>
+            {secondsLeft > 0 || pending ? (
+              <span className="font-medium text-text-primary">
+                {pending ? "sending…" : `send again in ${secondsLeft}s`}
+              </span>
             ) : (
               <Button
                 variant="link"
                 hoverScale={1}
-                onClick={() => setSecondsLeft(RESEND_SECONDS)}
+                onClick={() => send(sentTo)}
                 className="h-auto p-0 font-medium text-accent-lime"
               >
                 send it again
@@ -76,7 +85,7 @@ export default function ForgotPasswordPage() {
           </p>
           <p>
             Wrong email?{" "}
-            <Button variant="link" hoverScale={1} onClick={() => setSentTo(null)} className="h-auto p-0 font-medium text-accent-lime">
+            <Button variant="link" hoverScale={1} onClick={() => setEditing(true)} className="h-auto p-0 font-medium text-accent-lime">
               Use another one
             </Button>
           </p>
@@ -99,7 +108,9 @@ export default function ForgotPasswordPage() {
           value={email}
           onChange={(event) => {
             setEmail(event.target.value);
-            setError(undefined);
+            setLocalError(undefined);
+            // Typing again hides the server's last answer.
+            setEditing(true);
           }}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? "email-error" : undefined}
@@ -109,7 +120,7 @@ export default function ForgotPasswordPage() {
             {error}
           </p>
         )}
-        <SubmitButton>Send reset link</SubmitButton>
+        <SubmitButton disabled={pending}>{pending ? "Sending…" : "Send reset link"}</SubmitButton>
       </form>
 
       <p className="mt-6 text-center text-sm text-text-muted">

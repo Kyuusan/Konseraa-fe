@@ -1,16 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { type SubmitEvent, useState } from "react";
+import { type SubmitEvent, startTransition, useActionState, useState } from "react";
 import { ResetPasswordSchema } from "@/types/auth";
-import { AuthHeading, PasswordField, SubmitButton } from "./authUi";
+import { resetPasswordAction, type ResetPasswordState } from "./actions";
+import { AuthHeading, FormMessage, PasswordField, SubmitButton } from "./authUi";
 
 const linkClass = "font-medium text-accent-lime underline-offset-4 hover:underline";
 
 export default function ResetPasswordPage({ token, email }: { token?: string; email?: string }) {
   const [values, setValues] = useState({ new_password: "", confirm_password: "" });
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [done, setDone] = useState(false);
+  const [state, submit, pending] = useActionState(async (previous: ResetPasswordState, formData: FormData) => {
+    const next = await resetPasswordAction(previous, formData);
+    if (next?.errors) setErrors(next.errors);
+    return next;
+  }, undefined);
+  const done = state?.done === true;
 
   // Without a token the link was opened incompletely; the backend also rejects used or expired ones.
   if (!token) {
@@ -47,9 +53,12 @@ export default function ResetPasswordPage({ token, email }: { token?: string; em
       setErrors(Object.fromEntries(result.error.issues.toReversed().map((issue) => [issue.path.join("."), issue.message])));
       return;
     }
-    // Stands in for POST /auth/reset-password { token, new_password }.
     setErrors({});
-    setDone(true);
+    const formData = new FormData();
+    formData.set("token", result.data.token);
+    formData.set("new_password", result.data.new_password);
+    formData.set("confirm_password", result.data.confirm_password);
+    startTransition(() => submit(formData));
   }
 
   const field = (key: keyof typeof values) => ({
@@ -80,6 +89,7 @@ export default function ResetPasswordPage({ token, email }: { token?: string; em
       />
 
       <form onSubmit={handleSubmit} noValidate className="mt-10 space-y-4">
+        {state?.error && <FormMessage tone="error">{state.error}</FormMessage>}
         <PasswordField {...field("new_password")} label="New password" placeholder="••••••••" />
         {errors.new_password && (
           <p id="new_password-error" className="text-sm text-danger">
@@ -92,7 +102,7 @@ export default function ResetPasswordPage({ token, email }: { token?: string; em
             {errors.confirm_password}
           </p>
         )}
-        <SubmitButton>Update password</SubmitButton>
+        <SubmitButton disabled={pending}>{pending ? "Updating…" : "Update password"}</SubmitButton>
       </form>
 
       <p className="mt-6 text-center text-sm text-text-muted">

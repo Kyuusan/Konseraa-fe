@@ -2,7 +2,7 @@
 
 import { Star, X } from "lucide-react";
 import Image from "next/image";
-import { type SubmitEvent, useState } from "react";
+import { type SubmitEvent, useState, useTransition } from "react";
 import { Button } from "@/components/animate-ui/components/buttons/button";
 import { FormField } from "@/components/organizerComponent/onboarding/formField";
 import { Input } from "@/components/ui/input";
@@ -14,25 +14,33 @@ const LABELS = ["", "Poor", "Fair", "Good", "Great", "Unforgettable"];
 const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 
-// Stands in for POST /events/{id}/reviews (not in spec). Only attendees see it.
-export function ReviewForm({ onSubmit }: { onSubmit: (review: ReviewFormValues) => void }) {
+interface ReviewFormProps {
+  /** Sends the review and its photos; returns an error to show, if any. */
+  onSubmit: (review: ReviewFormValues, photos: File[]) => Promise<string | undefined>;
+}
+
+// Only attendees see it; the backend checks the check-in and that the show ended.
+export function ReviewForm({ onSubmit }: ReviewFormProps) {
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState("");
-  // Local previews; the real upload would return storage URLs for reviews.photo_urls.
+  // Local previews; the files themselves are uploaded with the review.
   const [photos, setPhotos] = useState<string[]>([]);
+  const [files, setFiles] = useState<Map<string, File>>(new Map());
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [pending, startSending] = useTransition();
 
-  function addPhotos(files: FileList | null) {
-    if (!files) return;
-    const picked = Array.from(files);
-    const valid = picked.filter((file) => PHOTO_TYPES.includes(file.type) && file.size <= MAX_PHOTO_BYTES);
+  function addPhotos(picked: FileList | null) {
+    if (!picked) return;
+    const list = Array.from(picked);
+    const valid = list.filter((file) => PHOTO_TYPES.includes(file.type) && file.size <= MAX_PHOTO_BYTES);
     const room = MAX_REVIEW_PHOTOS - photos.length;
-    const added = valid.slice(0, room).map((file) => URL.createObjectURL(file));
-    setPhotos((current) => [...current, ...added]);
+    const kept = valid.slice(0, room).map((file) => [URL.createObjectURL(file), file] as const);
+    setPhotos((current) => [...current, ...kept.map(([url]) => url)]);
+    setFiles((current) => new Map([...current, ...kept]));
     setErrors((current) => ({
       ...current,
       photo_urls:
-        valid.length < picked.length
+        valid.length < list.length
           ? "Use JPG, PNG or WebP images up to 5 MB."
           : valid.length > room
             ? `Only ${MAX_REVIEW_PHOTOS} photos per review.`
@@ -43,6 +51,7 @@ export function ReviewForm({ onSubmit }: { onSubmit: (review: ReviewFormValues) 
   function removePhoto(url: string) {
     URL.revokeObjectURL(url);
     setPhotos((current) => current.filter((photo) => photo !== url));
+    setFiles((current) => new Map([...current].filter(([key]) => key !== url)));
   }
 
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
@@ -52,7 +61,11 @@ export function ReviewForm({ onSubmit }: { onSubmit: (review: ReviewFormValues) 
       setErrors(Object.fromEntries(result.error.issues.map((issue) => [issue.path.join("."), issue.message])));
       return;
     }
-    onSubmit(result.data);
+    const picked = photos.map((url) => files.get(url)).filter((file) => file !== undefined);
+    startSending(async () => {
+      const error = await onSubmit(result.data, picked);
+      if (error) setErrors({ form: error });
+    });
   }
 
   return (
@@ -147,9 +160,14 @@ export function ReviewForm({ onSubmit }: { onSubmit: (review: ReviewFormValues) 
         )}
       </div>
 
-      <div className="flex justify-end">
-        <Button type="submit" hoverScale={1.02} className="h-11 rounded-full px-6 font-semibold">
-          Post review
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        {errors.form && (
+          <p role="alert" className="text-sm text-danger">
+            {errors.form}
+          </p>
+        )}
+        <Button type="submit" hoverScale={1.02} disabled={pending} className="h-11 rounded-full px-6 font-semibold">
+          {pending ? "Posting…" : "Post review"}
         </Button>
       </div>
     </form>

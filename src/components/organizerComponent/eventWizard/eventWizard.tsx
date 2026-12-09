@@ -2,8 +2,9 @@
 
 import { CalendarClock, ClipboardCheck, FileText, MapPin, Ticket } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import type { z } from "zod";
+import { submitEventAction } from "@/app/(main)/organizer/events/new/actions";
 import { StepIndicator, type ProfilingStep } from "@/components/userComponent/stepperProfiling/stepIndicator/StepIndicator";
 import { StepNavigation } from "@/components/userComponent/stepperProfiling/stepNavigation/StepNavigation";
 import {
@@ -35,13 +36,23 @@ const toErrors = (error: z.ZodError) =>
 interface EventWizardProps {
   initial: EventWizardValues;
   categories: string[];
+  /** The draft or rejected event being continued; omitted for a new event. */
+  eventId?: string;
 }
 
-export function EventWizard({ initial, categories }: EventWizardProps) {
+type PickedFiles = { poster: File | null; banner: File | null; permit: File | null };
+
+export function EventWizard({ initial, categories, eventId: initialEventId }: EventWizardProps) {
   const [values, setValues] = useState(initial);
   const [activeStep, setActiveStep] = useState(0);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitted, setSubmitted] = useState(false);
+  const [files, setFiles] = useState<PickedFiles>({ poster: null, banner: null, permit: null });
+  /** Set once a first save created the draft, so a retry continues it instead of starting over. */
+  const [eventId, setEventId] = useState(initialEventId);
+  const [submitError, setSubmitError] = useState<string>();
+  const [pending, startSaving] = useTransition();
+  const pick = (key: keyof PickedFiles) => (file: File | null) => setFiles((current) => ({ ...current, [key]: file }));
 
   const step = STEPS[activeStep];
   const set = <K extends keyof EventWizardValues>(key: K) => (value: EventWizardValues[K]) =>
@@ -81,11 +92,27 @@ export function EventWizard({ initial, categories }: EventWizardProps) {
   }
 
   function handleNext() {
-    if (!validateStep()) return;
+    if (pending || !validateStep()) return;
     if (activeStep < STEPS.length - 1) return goTo(activeStep + 1);
-    // Stands in for POST /events + submit for review: nothing is stored.
-    setSubmitted(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+
+    const formData = new FormData();
+    formData.set("values", JSON.stringify(values));
+    if (eventId) formData.set("event_id", eventId);
+    for (const key of ["poster", "banner", "permit"] as const) {
+      const file = files[key];
+      if (file) formData.set(key, file, file.name);
+    }
+    setSubmitError(undefined);
+    startSaving(async () => {
+      const answer = await submitEventAction(formData);
+      if (!answer.ok) {
+        if (answer.eventId) setEventId(answer.eventId);
+        setSubmitError(answer.error);
+        return;
+      }
+      setSubmitted(true);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
   }
 
   if (submitted) return <SubmittedNotice title={values.basics.title} />;
@@ -114,7 +141,13 @@ export function EventWizard({ initial, categories }: EventWizardProps) {
           </div>
 
           {step.id === "basics" && (
-            <BasicsStep value={values.basics} errors={errors} categories={categories} onChange={set("basics")} />
+            <BasicsStep
+              value={values.basics}
+              errors={errors}
+              categories={categories}
+              onChange={set("basics")}
+              onFileSelect={(key, file) => pick(key)(file)}
+            />
           )}
           {step.id === "venue" && (
             <VenueStep
@@ -123,6 +156,7 @@ export function EventWizard({ initial, categories }: EventWizardProps) {
               errors={errors}
               onChange={set("venue")}
               onSectionsChange={set("sections")}
+              onPermitSelect={pick("permit")}
             />
           )}
           {step.id === "sessions" && (
@@ -144,6 +178,16 @@ export function EventWizard({ initial, categories }: EventWizardProps) {
       {Object.keys(errors).length > 0 && (
         <p role="alert" className="text-sm text-danger">
           Some fields need attention before you continue.
+        </p>
+      )}
+      {submitError && (
+        <p role="alert" className="rounded-2xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger">
+          {submitError}
+        </p>
+      )}
+      {pending && (
+        <p role="status" className="text-sm text-text-primary/70">
+          Saving the venue, sessions and tickets, then sending the event for review…
         </p>
       )}
 

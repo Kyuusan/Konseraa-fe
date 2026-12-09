@@ -2,8 +2,7 @@ import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
   type AccountOwner,
-  DOCUMENT_LABELS,
-  documentName,
+  documentLabel,
   type Organizer,
   type OrganizerVerification,
 } from "@/types/organizer";
@@ -99,7 +98,7 @@ export function ApplicationStatus({ organizer, owner, documents, review }: Appli
             {documents.map((document) => (
               <dd key={document.id} className="mt-1 flex flex-wrap items-center gap-2">
                 <span>
-                  {DOCUMENT_LABELS[document.document_type]}: {documentName(document.document_url)}
+                  {documentLabel(document.document_type)} · uploaded {formatDateTime(document.created_at, TIME_ZONE)}
                 </span>
                 {document.status === "rejected" && <StatusBadge status="rejected" />}
               </dd>

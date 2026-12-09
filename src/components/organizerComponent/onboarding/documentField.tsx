@@ -26,7 +26,7 @@ interface DocumentFieldProps {
   onFileSelect?: (file: File | null) => void;
 }
 
-// Keeps only the file's metadata: there is no upload endpoint yet.
+// Checks the picked file and reports it; the form sends the file itself through `onFileSelect`.
 export function DocumentField({
   id,
   label,

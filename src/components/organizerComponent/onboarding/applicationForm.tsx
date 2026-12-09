@@ -1,14 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { type SubmitEvent, useState } from "react";
-import {
-  DEMO_APPLICATION_COOKIE,
-  DEMO_STATE_COOKIE,
-  type DemoApplicationSummary,
-  writeDemoCookie,
-} from "@/__fixtures__/demoState";
+import { type SubmitEvent, startTransition, useActionState, useState } from "react";
+import { submitApplicationAction } from "@/app/(main)/organizer/apply/actions";
 import { Button } from "@/components/animate-ui/components/buttons/button";
 import { Checkbox } from "@/components/animate-ui/components/radix/checkbox";
 import { RadioGroup, RadioGroupItem } from "@/components/animate-ui/components/radix/radio-group";
@@ -32,20 +26,29 @@ const TYPE_LABELS: Record<LegalEntityType, { title: string; body: string }> = {
 };
 
 interface ApplicationFormProps {
-  initial?: DemoApplicationSummary;
+  initial?: { company_name: string; legal_entity_type: LegalEntityType };
   /** The signed-in account: the person in charge (organizers.user_id). */
   owner: AccountOwner;
 }
 
-// Asks only for what organizers and organizer_verifications store (backend models).
+// Asks only for what organizers and the private KTP/NIB documents store (backend models).
 export function ApplicationForm({ initial, owner }: ApplicationFormProps) {
-  const router = useRouter();
   const [entityType, setEntityType] = useState<LegalEntityType>(initial?.legal_entity_type ?? "company");
   const [companyName, setCompanyName] = useState(initial?.company_name ?? "");
   const [idCard, setIdCard] = useState<DocumentFile | null>(null);
   const [businessLicense, setBusinessLicense] = useState<DocumentFile | null>(null);
+  const [idCardFile, setIdCardFile] = useState<File | null>(null);
+  const [licenseFile, setLicenseFile] = useState<File | null>(null);
   const [declaration, setDeclaration] = useState(false);
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [localErrors, setLocalErrors] = useState<Record<string, string>>({});
+  const [state, submit, pending] = useActionState(submitApplicationAction, undefined);
+  // The server reports ktp/nib; the form shows them on the matching fields.
+  const errors: Record<string, string> = {
+    ...localErrors,
+    ...(state?.errors?.company_name ? { company_name: state.errors.company_name } : {}),
+    ...(state?.errors?.ktp ? { id_card: state.errors.ktp } : {}),
+    ...(state?.errors?.nib ? { business_license: state.errors.nib } : {}),
+  };
 
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -57,20 +60,22 @@ export function ApplicationForm({ initial, owner }: ApplicationFormProps) {
       declaration,
     });
 
-    if (!result.success) {
-      setErrors(Object.fromEntries(result.error.issues.map((issue) => [issue.path.join("."), issue.message])));
+    if (!result.success || !idCardFile) {
+      setLocalErrors(
+        result.success
+          ? { id_card: "Upload the ID card (KTP) of the account owner." }
+          : Object.fromEntries(result.error.issues.map((issue) => [issue.path.join("."), issue.message])),
+      );
       return;
     }
+    setLocalErrors({});
 
-    // Stands in for creating the organizer and uploading its documents: the demo state moves to "pending".
-    const summary: DemoApplicationSummary = {
-      company_name: result.data.company_name,
-      legal_entity_type: result.data.legal_entity_type,
-    };
-    writeDemoCookie(DEMO_APPLICATION_COOKIE, JSON.stringify(summary));
-    writeDemoCookie(DEMO_STATE_COOKIE, "pending");
-    router.push("/organizer");
-    router.refresh();
+    const formData = new FormData();
+    formData.set("legal_entity_type", result.data.legal_entity_type);
+    formData.set("company_name", result.data.company_name);
+    formData.set("ktp", idCardFile, idCardFile.name);
+    if (entityType === "company" && licenseFile) formData.set("nib", licenseFile, licenseFile.name);
+    startTransition(() => submit(formData));
   }
 
   return (
@@ -151,6 +156,7 @@ export function ApplicationForm({ initial, owner }: ApplicationFormProps) {
             value={idCard}
             error={errors.id_card}
             onChange={setIdCard}
+            onFileSelect={setIdCardFile}
           />
           {entityType === "company" && (
             <DocumentField
@@ -158,7 +164,9 @@ export function ApplicationForm({ initial, owner }: ApplicationFormProps) {
               label="NIB or deed of establishment (optional)"
               hint="Helps us verify the company faster."
               value={businessLicense}
+              error={errors.business_license}
               onChange={setBusinessLicense}
+              onFileSelect={setLicenseFile}
             />
           )}
         </div>
@@ -178,9 +186,14 @@ export function ApplicationForm({ initial, owner }: ApplicationFormProps) {
             </Label>
           </div>
           {errors.declaration && <p className="text-sm text-danger">{errors.declaration}</p>}
+          {state?.error && (
+            <p role="alert" className="text-sm text-danger">
+              {state.error}
+            </p>
+          )}
         </div>
-        <Button type="submit" hoverScale={1.02} className="h-12 shrink-0 rounded-full px-8 text-base font-semibold">
-          Submit for verification
+        <Button type="submit" hoverScale={1.02} disabled={pending} className="h-12 shrink-0 rounded-full px-8 text-base font-semibold">
+          {pending ? "Submitting…" : "Submit for verification"}
         </Button>
       </div>
     </form>

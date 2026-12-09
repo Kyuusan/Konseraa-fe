@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { OrderRefundSchema } from "./refund";
 
-// Shapes follow openapi-spec.yaml. Fields marked "not in spec" are needed by the
-// PRD checkout/payment screens (§13.4–13.5); confirm with backend.
+// Carts, bookings, payments and orders (konsera-backend models/checkout_model.go,
+// order_model.go). Every amount is computed by the backend.
 
 const IsoDateTime = z.iso.datetime({ offset: true });
 
@@ -26,19 +26,12 @@ export const AddCartItemSchema = CartItemSchema.pick({
 });
 export type AddCartItem = z.infer<typeof AddCartItemSchema>;
 
-export const BOOKING_STATUSES = [
-  "pending",
-  "awaiting_payment",
-  "paid",
-  "expired",
-  "cancelled",
-  "refunded",
-  "partially_refunded",
-] as const;
+export const BOOKING_STATUSES = ["pending", "awaiting_payment", "paid", "expired", "cancelled", "refunded", "partially_refunded"] as const;
 export type BookingStatus = (typeof BOOKING_STATUSES)[number];
 
 export const BookingItemSchema = z.object({
-  id: z.uuid(),
+  /** A line is one tier for one session: "{tier}:{session}". */
+  id: z.string(),
   ticket_tier_id: z.uuid(),
   quantity: z.int().positive(),
   unit_price: z.number().nonnegative(),
@@ -59,33 +52,27 @@ export const BookingSchema = z.object({
 });
 export type Booking = z.infer<typeof BookingSchema>;
 
-export const PAYMENT_METHOD_CATEGORIES = [
+export const PAYMENT_METHOD_TYPES = [
   "virtual_account",
   "ewallet",
   "credit_card",
   "qris",
   "paylater",
+  /** Midtrans Snap: the buyer picks the channel on Midtrans' page; the real channel replaces it once paid. */
+  "snap",
 ] as const;
-export type PaymentMethodCategory = (typeof PAYMENT_METHOD_CATEGORIES)[number];
+export type PaymentMethodType = (typeof PAYMENT_METHOD_TYPES)[number];
 
 /** Not in spec: mirrors the payment_methods table used by POST /bookings/{id}/pay. */
 export const PaymentMethodSchema = z.object({
   id: z.uuid(),
   code: z.string(),
   name: z.string(),
-  category: z.enum(PAYMENT_METHOD_CATEGORIES),
+  type: z.enum(PAYMENT_METHOD_TYPES),
 });
 export type PaymentMethod = z.infer<typeof PaymentMethodSchema>;
 
-export const PAYMENT_STATUSES = [
-  "pending",
-  "processing",
-  "success",
-  "failed",
-  "expired",
-  "refunded",
-  "partially_refunded",
-] as const;
+export const PAYMENT_STATUSES = ["pending", "processing", "success", "failed", "expired", "refunded", "partially_refunded"] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
 export const PaymentSchema = z.object({
@@ -93,7 +80,8 @@ export const PaymentSchema = z.object({
   booking_id: z.uuid(),
   amount: z.number().nonnegative(),
   status: z.enum(PAYMENT_STATUSES),
-  payment_url: z.url(),
+  /** Gateway page: the Midtrans Snap page, or an e-wallet app link (older Core API payments). */
+  payment_url: z.string().nullable(),
   expires_at: IsoDateTime,
   /** Not in spec: PRD §5.4 says pay returns "payment_url / VA number / QRIS code". */
   va_number: z.string().nullable(),
@@ -108,12 +96,12 @@ export type Payment = z.infer<typeof PaymentSchema>;
 export const UserOrderSchema = BookingSchema.extend({
   event_slug: z.string(),
   event_title: z.string(),
-  poster_url: z.url(),
+  poster_url: z.string(),
   session_name: z.string(),
   session_start_at: IsoDateTime,
   venue_name: z.string(),
   venue_timezone: z.string(),
-  ticket_count: z.int().positive(),
+  ticket_count: z.int().nonnegative(),
   payment_method_name: z.string().nullable(),
   created_at: IsoDateTime,
   paid_at: IsoDateTime.nullable(),

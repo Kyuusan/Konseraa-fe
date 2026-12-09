@@ -21,7 +21,7 @@ export function PayoutsDueList({ payouts }: { payouts: PayoutDue[] }) {
             <div className="shrink-0 text-right">
               <p className="text-sm font-semibold tabular-nums">{formatPrice(payout.net_amount)}</p>
               <p className="text-xs text-text-primary/70">
-                {formatDateTime(payout.scheduled_for, ADMIN_TIME_ZONE, { day: "numeric", month: "short" })}
+                {formatDateTime(payout.scheduled_at, ADMIN_TIME_ZONE, { day: "numeric", month: "short" })}
               </p>
             </div>
           </li>
@@ -78,7 +78,7 @@ export function TransactionsTable({ transactions, onRefund }: TransactionsTableP
               </TableCell>
               {onRefund && (
                 <TableCell>
-                  {transaction.status === "paid" && (
+                  {transaction.can_force_refund && (
                     <Button variant="ghost" size="sm" hoverScale={1} onClick={() => onRefund(transaction)} className="rounded-full">
                       Refund
                     </Button>

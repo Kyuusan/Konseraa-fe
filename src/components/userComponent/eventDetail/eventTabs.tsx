@@ -7,18 +7,19 @@ interface EventTabsProps {
   description: string;
   lineup: ReactNode;
   reviews: ReactNode;
+  questions: ReactNode;
   /** From ?tab=, e.g. links from a review reminder. */
-  initialTab?: "description" | "lineup" | "reviews";
+  initialTab?: "description" | "lineup" | "reviews" | "qa";
 }
 
-// Q&A (PRD §13.2) is left out until the forum has a schema and endpoint.
-export function EventTabs({ description, lineup, reviews, initialTab = "description" }: EventTabsProps) {
+export function EventTabs({ description, lineup, reviews, questions, initialTab = "description" }: EventTabsProps) {
   return (
     <Tabs defaultValue={initialTab} className="gap-6">
       <TabsList className="h-11 w-full rounded-full bg-bg-surface p-1 sm:w-fit">
-        <TabsTrigger value="description" className="rounded-full px-5">Description</TabsTrigger>
-        <TabsTrigger value="lineup" className="rounded-full px-5">Line-up</TabsTrigger>
-        <TabsTrigger value="reviews" className="rounded-full px-5">Reviews</TabsTrigger>
+        <TabsTrigger value="description" className="rounded-full px-3 sm:px-5">Description</TabsTrigger>
+        <TabsTrigger value="lineup" className="rounded-full px-3 sm:px-5">Line-up</TabsTrigger>
+        <TabsTrigger value="reviews" className="rounded-full px-3 sm:px-5">Reviews</TabsTrigger>
+        <TabsTrigger value="qa" className="rounded-full px-3 sm:px-5">Q&amp;A</TabsTrigger>
       </TabsList>
       <TabsContents>
         <TabsContent value="description">
@@ -26,6 +27,7 @@ export function EventTabs({ description, lineup, reviews, initialTab = "descript
         </TabsContent>
         <TabsContent value="lineup">{lineup}</TabsContent>
         <TabsContent value="reviews">{reviews}</TabsContent>
+        <TabsContent value="qa">{questions}</TabsContent>
       </TabsContents>
     </Tabs>
   );

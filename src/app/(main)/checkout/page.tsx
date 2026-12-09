@@ -1,43 +1,52 @@
-import { holdCartItems, PAYMENT_METHODS } from "@/__fixtures__/checkout";
-import { getEventBySlug, getEventSessions, getEventTicketTiers } from "@/__fixtures__/events";
-import { parseCheckoutSelection } from "@/components/userComponent/checkout/checkoutParams";
+import { redirect } from "next/navigation";
+import { param } from "@/components/userComponent/checkout/checkoutParams";
 import { CheckoutView } from "@/components/userComponent/checkout/checkoutView";
+import { ButtonLink } from "@/components/userComponent/shared/buttonLink";
 import { EmptyState } from "@/components/userComponent/shared/emptyState";
 import { PageHeader } from "@/components/userComponent/shared/pageHeader";
-import { ButtonLink } from "@/components/userComponent/shared/buttonLink";
+import { getCatalogEvent } from "@/lib/api/catalog";
+import { getOrder, getPaymentConfig, isAwaitingMethod, toBooking } from "@/lib/api/orders";
 
-export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const selection = parseCheckoutSelection(await searchParams);
-  const event = selection ? getEventBySlug(selection.eventSlug) : undefined;
-  const session = event && selection ? getEventSessions(event.id).find((item) => item.id === selection.sessionId) : undefined;
+type PageProps = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
-  if (!selection || !event || !session) {
-    return (
-      <div className="space-y-8">
-        <PageHeader eyebrow="Checkout" title="Nothing to check out" />
-        <EmptyState
-          title="Your cart is empty"
-          description="Choose tickets for an event to start checking out."
-          action={
-            <ButtonLink href="/events" hoverScale={1} className="rounded-full">Browse events</ButtonLink>
-          }
-        />
-      </div>
-    );
-  }
+const empty = (
+  <div className="space-y-8">
+    <PageHeader eyebrow="Checkout" title="Nothing to check out" />
+    <EmptyState
+      title="Your cart is empty"
+      description="Choose tickets for an event to start checking out."
+      action={
+        <ButtonLink href="/events" hoverScale={1} className="rounded-full">
+          Browse events
+        </ButtonLink>
+      }
+    />
+  </div>
+);
 
-  const tiers = getEventTicketTiers(event.id);
+export default async function Page({ searchParams }: PageProps) {
+  const code = param(await searchParams, "booking");
+  const order = code ? await getOrder(code) : null;
+  if (!order) return empty;
+  // A new booking is pending or awaiting_payment with no payment yet. Once a payment
+  // started (or the order closed), the payment page shows its details and status.
+  if (!isAwaitingMethod(order)) redirect(`/payment/${encodeURIComponent(order.booking_code)}`);
+
+  const [data, config] = await Promise.all([getCatalogEvent(order.event_slug), getPaymentConfig()]);
+  const sessionId = order.items[0]?.event_session_id;
+  const session = data?.sessions.find((item) => item.id === sessionId);
+  if (!data || !session) return empty;
 
   return (
     <div className="space-y-8">
       <PageHeader eyebrow="Checkout" title="Review and pay" />
       <CheckoutView
-        event={event}
+        event={data.event}
         session={session}
-        tiers={tiers}
-        cartItems={holdCartItems(selection.items, tiers, selection.heldUntil)}
-        paymentMethods={PAYMENT_METHODS}
-        selection={selection}
+        tiers={data.tiers}
+        initialBooking={toBooking(order)}
+        promoApplied={Boolean(order.promo_code_id)}
+        snap={config ? { clientKey: config.client_key, scriptUrl: config.snap_script_url } : null}
       />
     </div>
   );

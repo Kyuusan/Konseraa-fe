@@ -1,11 +1,12 @@
 "use client";
 
 import { Eye, EyeOff } from "lucide-react";
-import { type SubmitEvent, useState } from "react";
+import { type SubmitEvent, useState, useTransition } from "react";
 import { Button } from "@/components/animate-ui/components/buttons/button";
 import { FormField } from "@/components/organizerComponent/onboarding/formField";
 import { Input } from "@/components/ui/input";
 import { type PasswordChange, PasswordChangeSchema } from "@/types/notification";
+import { changePasswordAction } from "./actions";
 
 const EMPTY: PasswordChange = { current_password: "", new_password: "", confirm_password: "" };
 
@@ -21,6 +22,9 @@ export function PasswordForm({ submitLabel = "Update password" }: { submitLabel?
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
 
+  const [pending, startSaving] = useTransition();
+  const [formError, setFormError] = useState<string>();
+
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const result = PasswordChangeSchema.safeParse(values);
@@ -28,10 +32,18 @@ export function PasswordForm({ submitLabel = "Update password" }: { submitLabel?
       setErrors(Object.fromEntries(result.error.issues.toReversed().map((issue) => [issue.path.join("."), issue.message])));
       return;
     }
-    // Stands in for the password endpoint (not in spec for signed-in users).
     setErrors({});
-    setValues(EMPTY);
-    setSaved(true);
+    setFormError(undefined);
+    startSaving(async () => {
+      const answer = await changePasswordAction(result.data);
+      if (!answer.ok) {
+        setErrors(answer.errors ?? {});
+        setFormError(answer.error);
+        return;
+      }
+      setValues(EMPTY);
+      setSaved(true);
+    });
   }
 
   return (
@@ -58,11 +70,11 @@ export function PasswordForm({ submitLabel = "Update password" }: { submitLabel?
           {visible ? "Hide passwords" : "Show passwords"}
         </Button>
         <div className="flex items-center gap-3">
-          <p role="status" className="text-sm text-accent-lime">
-            {saved && "Password updated."}
+          <p role="status" className={formError ? "text-sm text-danger" : "text-sm text-accent-lime"}>
+            {formError ?? (saved && "Password updated. Other devices were signed out.")}
           </p>
-          <Button type="submit" hoverScale={1.02} className="h-11 rounded-full px-6 font-semibold">
-            {submitLabel}
+          <Button type="submit" hoverScale={1.02} disabled={pending} className="h-11 rounded-full px-6 font-semibold">
+            {pending ? "Saving…" : submitLabel}
           </Button>
         </div>
       </div>

@@ -1,37 +1,37 @@
-import { createPayment, holdCartItems, PAYMENT_METHODS, previewBooking } from "@/__fixtures__/checkout";
-import { getEventBySlug, getEventSessions, getEventTicketTiers } from "@/__fixtures__/events";
-import { param, parseCheckoutSelection, toCheckoutQuery } from "../checkout/checkoutParams";
+import "server-only";
+import { getCatalogEvent } from "@/lib/api/catalog";
+import { getOrder, toBooking, toPayment } from "@/lib/api/orders";
+import type { PaymentMethod } from "@/types/booking";
 
-type SearchParams = Record<string, string | string[] | undefined>;
+/**
+ * Everything the payment and success pages show for one order (GET /orders/{code})
+ * with its event, session and tiers from the catalogue. Null when it is not found.
+ */
+export async function loadPayment(bookingCode: string) {
+  const order = await getOrder(bookingCode);
+  if (!order) return null;
+  const data = await getCatalogEvent(order.event_slug);
+  const sessionId = order.items[0]?.event_session_id;
+  const session = data?.sessions.find((item) => item.id === sessionId);
+  if (!data || !session) return null;
 
-// Rebuilds the booking + payment that GET /bookings/{id} and /payment-status would
-// return, from the hold carried in the URL. Null means "booking not found".
-export function loadPayment(bookingCode: string, searchParams: SearchParams) {
-  const selection = parseCheckoutSelection(searchParams);
-  const method = PAYMENT_METHODS.find((item) => item.code === param(searchParams, "method"));
-  const startedAt = param(searchParams, "started_at");
-  const promo = param(searchParams, "promo");
-  if (!selection || !method || !startedAt || Number.isNaN(Date.parse(startedAt))) return null;
-
-  const event = getEventBySlug(selection.eventSlug);
-  const session = event && getEventSessions(event.id).find((item) => item.id === selection.sessionId);
-  if (!event || !session) return null;
-
-  const tiers = getEventTicketTiers(event.id);
-  const { booking } = previewBooking(holdCartItems(selection.items, tiers, selection.heldUntil), promo);
-  if (booking.booking_code !== bookingCode) return null;
-
-  const extra: Record<string, string> = { method: method.code, started_at: startedAt };
-  if (promo) extra.promo = promo;
+  const method: PaymentMethod | null = order.payment
+    ? {
+        id: order.payment.id,
+        code: order.payment.method_code ?? "",
+        name: order.payment.method_name,
+        type: order.payment.method_type,
+      }
+    : null;
 
   return {
-    event,
+    order,
+    event: data.event,
     session,
-    tiers,
-    booking,
+    tiers: data.tiers,
+    booking: toBooking(order),
+    payment: toPayment(order),
     method,
-    promo,
-    payment: createPayment(booking, method, startedAt),
-    query: toCheckoutQuery(selection, extra),
+    promo: order.promo_code_id ? "Applied" : undefined,
   };
 }

@@ -2,10 +2,12 @@
 
 import { Star } from "lucide-react";
 import { useState } from "react";
+import { createReviewAction } from "@/app/(main)/events/actions";
 import { Progress } from "@/components/animate-ui/components/radix/progress";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { PastShowReviews, Review, ReviewForm as ReviewFormValues } from "@/types/event";
+import { ReportDialog } from "../community/reportDialog";
 import { EmptyState } from "../shared/emptyState";
 import { ReviewForm } from "./reviewForm";
 import { ReviewPhotos } from "./reviewPhotos";
@@ -50,7 +52,17 @@ function ReviewSummary({ reviews, label }: { reviews: Review[]; label: string })
   );
 }
 
-function ReviewItems({ reviews, timeZone, ownId }: { reviews: Review[]; timeZone: string; ownId?: string }) {
+function ReviewItems({
+  reviews,
+  timeZone,
+  ownId,
+  signedIn = false,
+}: {
+  reviews: Review[];
+  timeZone: string;
+  ownId?: string;
+  signedIn?: boolean;
+}) {
   return (
     <ul className="space-y-3">
       {reviews.map((review) => (
@@ -68,7 +80,10 @@ function ReviewItems({ reviews, timeZone, ownId }: { reviews: Review[]; timeZone
           {/* Plain text only: user content is never rendered as HTML (no dangerouslySetInnerHTML, per rules). */}
           <p className="text-sm leading-relaxed whitespace-pre-line">{review.comment}</p>
           <ReviewPhotos photos={review.photo_urls} author={review.user_full_name} />
-          <p className="text-xs text-text-primary/60">{formatDate(review.created_at, timeZone)}</p>
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs text-text-primary/60">{formatDate(review.created_at, timeZone)}</p>
+            {signedIn && review.id !== ownId && <ReportDialog target="review" targetId={review.id} compact />}
+          </div>
         </li>
       ))}
     </ul>
@@ -82,18 +97,52 @@ interface ReviewsPanelProps {
   eventEnded: boolean;
   /** Attended (checked in) and the show has ended. */
   canReview: boolean;
+  eventId: string;
+  /** The checked-in order the review belongs to. */
+  bookingId?: string;
+  signedIn: boolean;
   reviewerName: string;
   timeZone: string;
 }
 
-export function ReviewList({ reviews: initial, pastShow, eventEnded, canReview, reviewerName, timeZone }: ReviewsPanelProps) {
+export function ReviewList({
+  reviews: initial,
+  pastShow,
+  eventEnded,
+  canReview,
+  eventId,
+  bookingId,
+  signedIn,
+  reviewerName,
+  timeZone,
+}: ReviewsPanelProps) {
   const [reviews, setReviews] = useState(initial);
   const [ownId, setOwnId] = useState<string>();
 
-  function addReview(values: ReviewFormValues) {
-    const id = crypto.randomUUID();
-    setReviews((current) => [{ id, user_full_name: reviewerName, status: "published" as const, created_at: new Date().toISOString(), ...values }, ...current]);
-    setOwnId(id);
+  async function addReview(values: ReviewFormValues, photos: File[]) {
+    if (!bookingId) return "Only fans who checked in can review this show.";
+    const formData = new FormData();
+    formData.set("event_id", eventId);
+    formData.set("booking_id", bookingId);
+    formData.set("rating", String(values.rating));
+    formData.set("comment", values.comment);
+    for (const photo of photos) formData.append("photos", photo, photo.name);
+    const answer = await createReviewAction(formData);
+    if (!answer.ok) return answer.error;
+    setReviews((current) => [
+      {
+        id: answer.id,
+        user_full_name: reviewerName,
+        status: "visible" as const,
+        created_at: new Date().toISOString(),
+        rating: values.rating,
+        comment: values.comment,
+        photo_urls: answer.photo_urls,
+      },
+      ...current,
+    ]);
+    setOwnId(answer.id);
+    return undefined;
   }
 
   if (!eventEnded) {
@@ -126,7 +175,7 @@ export function ReviewList({ reviews: initial, pastShow, eventEnded, canReview, 
       ) : (
         <>
           <ReviewSummary reviews={reviews} label={`From ${reviews.length} attendees`} />
-          <ReviewItems reviews={reviews} timeZone={timeZone} ownId={ownId} />
+          <ReviewItems reviews={reviews} timeZone={timeZone} ownId={ownId} signedIn={signedIn} />
         </>
       )}
     </div>

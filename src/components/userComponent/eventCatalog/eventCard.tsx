@@ -1,3 +1,4 @@
+import { Star } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { formatDate, formatPrice } from "@/lib/format";
@@ -41,9 +42,20 @@ export function EventCard({ event, className, priority = false }: EventCardProps
             <p className="truncate text-xs text-text-muted sm:text-sm">
               {event.venue.name} · {event.venue.city}
             </p>
-            <p className="mt-auto pt-2 text-xs text-text-muted sm:pt-3 sm:text-sm">
-              From <span className="font-semibold text-text-primary">{formatPrice(event.min_price)}</span>
-            </p>
+            <div className="mt-auto flex items-end justify-between gap-2 pt-2 sm:pt-3">
+              <p className="text-xs text-text-muted sm:text-sm">
+                From <span className="font-semibold text-text-primary">{formatPrice(event.min_price)}</span>
+              </p>
+              {event.organizer_rating !== null && (
+                <p
+                  className="flex shrink-0 items-center gap-1 text-xs font-semibold text-text-primary/80"
+                  aria-label={`Organizer rated ${event.organizer_rating.toFixed(1)} out of 5`}
+                >
+                  <Star className="size-3.5 fill-accent-lime text-accent-lime" aria-hidden="true" />
+                  {event.organizer_rating.toFixed(1)}
+                </p>
+              )}
+            </div>
           </div>
         </TicketCard>
       </Link>

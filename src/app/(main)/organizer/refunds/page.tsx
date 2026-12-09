@@ -1,4 +1,4 @@
-import { REFUND_REQUESTS } from "@/__fixtures__/refundRequests";
+import { getRefundReviews } from "@/lib/api/refunds";
 import { RefundReviews } from "@/components/organizerComponent/refunds/refundReviews";
 import { requireApprovedOrganizer } from "@/components/organizerComponent/requireApprovedOrganizer";
 import { PageHeader } from "@/components/userComponent/shared/pageHeader";
@@ -14,7 +14,7 @@ export default async function Page() {
         title="Refunds"
         description={`Buyers can ask for a full refund until ${REFUND_CLOSES_DAYS_BEFORE} days before the show. You decide; approved orders are refunded in full and their tickets go back on sale.`}
       />
-      <RefundReviews items={REFUND_REQUESTS} />
+      <RefundReviews items={await getRefundReviews()} />
     </div>
   );
 }

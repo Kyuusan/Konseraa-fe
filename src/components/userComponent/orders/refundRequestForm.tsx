@@ -1,6 +1,7 @@
 "use client";
 
-import { type SubmitEvent, useState } from "react";
+import { type SubmitEvent, useState, useTransition } from "react";
+import { requestRefundAction } from "@/app/(main)/orders/actions";
 import { Button } from "@/components/animate-ui/components/buttons/button";
 import { Checkbox } from "@/components/animate-ui/components/radix/checkbox";
 import { RadioGroup, RadioGroupItem } from "@/components/animate-ui/components/radix/radio-group";
@@ -19,12 +20,13 @@ import {
 import { ButtonLink } from "../shared/buttonLink";
 
 interface RefundRequestFormProps {
+  bookingId: string;
   amount: number;
   ticketCount: number;
 }
 
-// Stands in for a refund request endpoint (not in spec). The organizer decides.
-export function RefundRequestForm({ amount, ticketCount }: RefundRequestFormProps) {
+// POST /checkout/refunds: the backend checks the agreed rules again; the organizer decides.
+export function RefundRequestForm({ bookingId, amount, ticketCount }: RefundRequestFormProps) {
   const [values, setValues] = useState<Omit<RefundRequestValues, "acknowledged"> & { acknowledged: boolean }>({
     reason: "cannot_attend",
     note: "",
@@ -32,6 +34,7 @@ export function RefundRequestForm({ amount, ticketCount }: RefundRequestFormProp
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [sent, setSent] = useState(false);
+  const [pending, startSending] = useTransition();
 
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -41,7 +44,12 @@ export function RefundRequestForm({ amount, ticketCount }: RefundRequestFormProp
       return;
     }
     setErrors({});
-    setSent(true);
+    const { reason, note } = result.data;
+    startSending(async () => {
+      const answer = await requestRefundAction(bookingId, reason, note);
+      if (answer.ok) setSent(true);
+      else setErrors({ form: answer.error });
+    });
   }
 
   if (sent) {
@@ -123,8 +131,13 @@ export function RefundRequestForm({ amount, ticketCount }: RefundRequestFormProp
         <ButtonLink href="/orders" variant="ghost" className="rounded-full">
           Cancel
         </ButtonLink>
-        <Button type="submit" hoverScale={1.02} className="h-11 rounded-full px-6 font-semibold">
-          Request {formatPrice(amount)} refund
+        {errors.form && (
+          <p role="alert" className="text-sm text-danger">
+            {errors.form}
+          </p>
+        )}
+        <Button type="submit" hoverScale={1.02} disabled={pending} className="h-11 rounded-full px-6 font-semibold">
+          {pending ? "Sending…" : `Request ${formatPrice(amount)} refund`}
         </Button>
       </div>
     </form>

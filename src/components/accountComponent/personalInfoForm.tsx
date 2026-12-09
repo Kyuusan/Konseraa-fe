@@ -1,6 +1,6 @@
 "use client";
 
-import { type SubmitEvent, useState } from "react";
+import { type SubmitEvent, useState, useTransition } from "react";
 import { Button } from "@/components/animate-ui/components/buttons/button";
 import { FormField } from "@/components/organizerComponent/onboarding/formField";
 import { OptionSelect } from "@/components/organizerComponent/shared/optionSelect";
@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { DatePicker } from "@/components/userComponent/shared/datePicker";
 import { GENDERS, type PersonalInfo, PersonalInfoSchema } from "@/types/user";
+import { updatePersonalInfoAction } from "./actions";
 
 const GENDER_LABELS: Record<(typeof GENDERS)[number], string> = {
   female: "Female",
@@ -39,11 +40,24 @@ export function PersonalInfoForm({ initial, currentYear }: PersonalInfoFormProps
     className: "h-11",
   });
 
+  const [pending, startSaving] = useTransition();
+  const [formError, setFormError] = useState<string>();
+
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const result = PersonalInfoSchema.safeParse(values);
     setErrors(result.success ? {} : Object.fromEntries(result.error.issues.map((issue) => [issue.path.join("."), issue.message])));
-    if (result.success) setSaved(true);
+    if (!result.success) return;
+    setFormError(undefined);
+    startSaving(async () => {
+      const answer = await updatePersonalInfoAction(values);
+      if (answer.ok) {
+        setSaved(true);
+        return;
+      }
+      setErrors(answer.errors ?? {});
+      setFormError(answer.error);
+    });
   }
 
   return (
@@ -88,16 +102,16 @@ export function PersonalInfoForm({ initial, currentYear }: PersonalInfoFormProps
         <FormField id="info-postal_code" label="Postal code" error={errors.postal_code}>
           <Input {...text("postal_code")} inputMode="numeric" maxLength={5} autoComplete="postal-code" />
         </FormField>
-        <FormField id="info-country" label="Country" error={errors.country}>
-          <Input {...text("country")} autoComplete="country-name" />
+        <FormField id="info-country" label="Country code" error={errors.country}>
+          <Input {...text("country")} maxLength={2} placeholder="ID" autoComplete="country" className="h-11 uppercase" />
         </FormField>
       </div>
       <div className="flex items-center justify-end gap-3">
-        <p role="status" className="text-sm text-accent-lime">
-          {saved && "Saved."}
+        <p role="status" className={formError ? "text-sm text-danger" : "text-sm text-accent-lime"}>
+          {formError ?? (saved && "Saved.")}
         </p>
-        <Button type="submit" hoverScale={1.02} className="h-11 rounded-full px-6 font-semibold">
-          Save personal info
+        <Button type="submit" hoverScale={1.02} disabled={pending} className="h-11 rounded-full px-6 font-semibold">
+          {pending ? "Saving…" : "Save personal info"}
         </Button>
       </div>
     </form>

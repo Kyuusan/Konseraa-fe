@@ -17,9 +17,11 @@ interface VenueStepProps {
   errors: Record<string, string>;
   onChange: (value: EventVenueForm) => void;
   onSectionsChange: (value: EventSectionForm[]) => void;
+  /** The picked permit itself, uploaded on submit. */
+  onPermitSelect: (file: File | null) => void;
 }
 
-export function VenueStep({ value, sections, errors, onChange, onSectionsChange }: VenueStepProps) {
+export function VenueStep({ value, sections, errors, onChange, onSectionsChange, onPermitSelect }: VenueStepProps) {
   const set = <K extends keyof EventVenueForm>(key: K, next: EventVenueForm[K]) => onChange({ ...value, [key]: next });
   const text = (key: "name" | "city" | "capacity") => ({
     id: `venue-${key}`,
@@ -91,6 +93,7 @@ export function VenueStep({ value, sections, errors, onChange, onSectionsChange 
           value={value.permit}
           error={errors.permit}
           onChange={(file) => set("permit", file)}
+          onFileSelect={onPermitSelect}
         />
       </FormSection>
     </div>

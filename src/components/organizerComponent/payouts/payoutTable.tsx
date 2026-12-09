@@ -14,7 +14,7 @@ export function PayoutTable({ payouts }: { payouts: Payout[] }) {
           <TableRow>
             <TableHead>Event</TableHead>
             <TableHead className="text-right">Gross</TableHead>
-            <TableHead className="text-right">Platform fee</TableHead>
+            <TableHead className="text-right">Fee paid by buyers</TableHead>
             <TableHead className="text-right">You receive</TableHead>
             <TableHead>Payout date</TableHead>
             <TableHead>Status</TableHead>
@@ -29,7 +29,7 @@ export function PayoutTable({ payouts }: { payouts: Payout[] }) {
               </TableCell>
               <TableCell className="text-right tabular-nums">{formatPrice(payout.gross_amount)}</TableCell>
               <TableCell className="text-right tabular-nums text-text-primary/70">
-                −{formatPrice(payout.commission_amount)}
+                {formatPrice(payout.commission_amount)}
                 <span className="block text-xs">{payout.commission_rate_percent}%</span>
               </TableCell>
               <TableCell className="text-right font-semibold tabular-nums">
@@ -37,7 +37,7 @@ export function PayoutTable({ payouts }: { payouts: Payout[] }) {
                 {payout.is_estimate && <span className="block text-xs font-normal text-text-primary/70">Estimate, sales open</span>}
               </TableCell>
               <TableCell className="whitespace-nowrap text-text-primary/80">
-                {payout.paid_at ? day(payout.paid_at) : day(payout.scheduled_for)}
+                {payout.paid_at ? day(payout.paid_at) : day(payout.scheduled_at)}
               </TableCell>
               <TableCell>
                 <StatusBadge status={payout.status} />

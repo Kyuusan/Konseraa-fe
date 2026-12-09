@@ -1,8 +1,9 @@
 "use client";
 
 import { ImageIcon, Star } from "lucide-react";
-import { useState } from "react";
-import type { ModeratedReview } from "@/__fixtures__/reviews";
+import { useState, useTransition } from "react";
+import { moderateReviewAction } from "@/app/admin/(panel)/actions";
+import type { ModeratedReview } from "@/types/admin";
 import { Button } from "@/components/animate-ui/components/buttons/button";
 import {
   Dialog,
@@ -29,15 +30,17 @@ const RATINGS = [
 ];
 
 const STATUS_TABS: { value: Review["status"]; label: string }[] = [
-  { value: "published", label: "Published" },
+  { value: "visible", label: "Published" },
   { value: "hidden", label: "Hidden" },
 ];
 
 // Admins moderate reviews (recommended over organizers, who would have a conflict of
-// interest). Hiding sets reviews.status = "hidden"; it can be undone. Lasts until reload.
+// interest). Hiding sets reviews.status = "hidden" on the backend; it can be undone.
 export function ReviewModeration({ items: initial }: { items: ModeratedReview[] }) {
   const [items, setItems] = useState(initial);
-  const [status, setStatus] = useState<Review["status"]>("published");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startSaving] = useTransition();
+  const [status, setStatus] = useState<Review["status"]>("visible");
   const [show, setShow] = useState("all");
   const [rating, setRating] = useState("all");
   const [search, setSearch] = useState("");
@@ -52,11 +55,25 @@ export function ReviewModeration({ items: initial }: { items: ModeratedReview[] 
     (query === "" || [item.review.user_full_name, item.review.comment].some((text) => text.toLowerCase().includes(query)));
   const shown = items.filter((item) => item.review.status === status && matchesFilters(item));
 
-  const setReviewStatus = (id: string, next: Review["status"]) =>
-    setItems((list) => list.map((item) => (item.review.id === id ? { ...item, review: { ...item.review, status: next } } : item)));
+  function setReviewStatus(id: string, next: Review["status"]) {
+    setError(null);
+    startSaving(async () => {
+      const answer = await moderateReviewAction(id, next);
+      if (!answer.ok) {
+        setError(answer.error);
+        return;
+      }
+      setItems((list) => list.map((item) => (item.review.id === id ? { ...item, review: { ...item.review, status: next } } : item)));
+    });
+  }
 
   return (
     <div className="space-y-5">
+      {error && (
+        <p role="alert" className="rounded-2xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger">
+          {error}
+        </p>
+      )}
       <div className="grid gap-3 rounded-[20px] bg-bg-surface p-4 sm:grid-cols-3">
         <div className="space-y-1.5">
           <Label htmlFor="review-show" className="text-xs font-semibold">Show</Label>
@@ -84,7 +101,7 @@ export function ReviewModeration({ items: initial }: { items: ModeratedReview[] 
         </div>
       </div>
 
-      <Tabs value={status} onValueChange={(value) => setStatus(value === "hidden" ? "hidden" : "published")}>
+      <Tabs value={status} onValueChange={(value) => setStatus(value === "hidden" ? "hidden" : "visible")}>
         <TabsList className="h-11 w-fit rounded-full bg-bg-surface p-1">
           {STATUS_TABS.map((tab) => (
             <TabsTrigger key={tab.value} value={tab.value} className="rounded-full px-4">
@@ -136,12 +153,19 @@ export function ReviewModeration({ items: initial }: { items: ModeratedReview[] 
                     {formatDateTime(item.review.created_at, ADMIN_TIME_ZONE, { day: "numeric", month: "short", year: "numeric" })}
                   </TableCell>
                   <TableCell>
-                    {item.review.status === "published" ? (
+                    {item.review.status === "visible" ? (
                       <Button variant="outline" size="sm" hoverScale={1} onClick={() => setHiding(item)} className="rounded-full">
                         Hide
                       </Button>
                     ) : (
-                      <Button variant="outline" size="sm" hoverScale={1} onClick={() => setReviewStatus(item.review.id, "published")} className="rounded-full">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        hoverScale={1}
+                        disabled={pending}
+                        onClick={() => setReviewStatus(item.review.id, "visible")}
+                        className="rounded-full"
+                      >
                         Restore
                       </Button>
                     )}

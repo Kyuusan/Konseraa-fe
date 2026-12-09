@@ -1,10 +1,10 @@
 import { z } from "zod";
 import { BOOKING_STATUSES } from "./booking";
+import { PAYOUT_STATUSES } from "./payout";
 import { USER_ROLES, USER_STATUSES } from "./user";
-import { EventSessionSchema, TicketTierSchema, VenueLayoutSchema, VenueSchema } from "./event";
+import { EventSessionSchema, type Review, TicketTierSchema, VenueLayoutSchema, VenueSchema } from "./event";
 import {
   AccountOwnerSchema,
-  DocumentFileSchema,
   LEGAL_ENTITY_TYPES,
   ORGANIZER_VERIFICATION_STATUSES,
   OrganizerSchema,
@@ -22,7 +22,8 @@ export const PendingEventReviewSchema = z.object({
   title: z.string(),
   organizer_name: z.string(),
   city: z.string(),
-  starts_at: IsoDateTime,
+  /** Null when the event has no session yet. */
+  starts_at: IsoDateTime.nullable(),
   submitted_at: IsoDateTime,
   /** Resubmitted after a rejection. */
   is_resubmission: z.boolean(),
@@ -40,16 +41,21 @@ export const PendingVerificationSchema = z.object({
 });
 export type PendingVerification = z.infer<typeof PendingVerificationSchema>;
 
+/** models.AdminTransaction: GET /admin/transactions. */
 export const AdminTransactionSchema = z.object({
+  booking_id: z.uuid(),
   booking_code: z.string(),
   buyer_name: z.string(),
+  buyer_email: z.string(),
   event_title: z.string(),
   organizer_name: z.string(),
   total_amount: z.number().nonnegative(),
   platform_fee_amount: z.number().nonnegative(),
   status: z.enum(BOOKING_STATUSES),
-  /** Not in spec: payment_methods.name of the booking's payment. */
-  payment_method_name: z.string().nullable().default(null),
+  payment_method_name: z.string().nullable(),
+  /** Paid with nothing open yet: the admin may refund it for force majeure. */
+  can_force_refund: z.boolean(),
+  paid_at: IsoDateTime.nullable(),
   created_at: IsoDateTime,
 });
 export type AdminTransaction = z.infer<typeof AdminTransactionSchema>;
@@ -59,11 +65,11 @@ export const PayoutDueSchema = z.object({
   organizer_name: z.string(),
   event_title: z.string(),
   net_amount: z.number().nonnegative(),
-  scheduled_for: IsoDateTime,
+  scheduled_at: IsoDateTime,
 });
 export type PayoutDue = z.infer<typeof PayoutDueSchema>;
 
-/** What GET /admin/financials would need to return for the dashboard. */
+/** models.AdminOverview: GET /admin/overview. */
 export const AdminOverviewSchema = z.object({
   month_gross: z.number().nonnegative(),
   month_change_percent: z.number(),
@@ -71,7 +77,12 @@ export const AdminOverviewSchema = z.object({
   month_tickets: z.int().nonnegative(),
   active_events: z.int().nonnegative(),
   active_organizers: z.int().nonnegative(),
-  gross_by_month: z.array(z.object({ month: z.string(), gross: z.number().nonnegative() })),
+  pending_events: z.int().nonnegative(),
+  pending_verifications: z.int().nonnegative(),
+  gross_by_month: z
+    .array(z.object({ month: z.string(), gross: z.number().nonnegative() }))
+    .nullable()
+    .transform((value) => value ?? []),
 });
 export type AdminOverview = z.infer<typeof AdminOverviewSchema>;
 
@@ -102,8 +113,8 @@ export const AdminEventReviewSchema = z.object({
   tiers: z.array(TicketTierSchema),
   /** The venue's sections and seats the tiers point to (backend models). */
   layout: VenueLayoutSchema,
-  /** The crowd permit / venue approval for this event (agreed rule). */
-  permit: DocumentFileSchema,
+  /** The crowd permit for this event: a private document ("/private-documents/{id}"), or null if missing. */
+  permit_url: z.string().nullable(),
   status: z.enum(EVENT_REVIEW_STATUSES),
   is_resubmission: z.boolean(),
   previous_rejection_reason: z.string().nullable(),
@@ -127,11 +138,14 @@ export type ReviewDecision = z.infer<typeof ReviewDecisionSchema>;
 export const AdminUserSchema = z.object({
   id: z.uuid(),
   full_name: z.string(),
-  email: z.email(),
+  email: z.string(),
   phone: z.string().nullable(),
   city: z.string().nullable(),
   status: z.enum(USER_STATUSES),
-  roles: z.array(z.enum(USER_ROLES)),
+  roles: z
+    .array(z.enum(USER_ROLES))
+    .nullable()
+    .transform((value) => value ?? []),
   created_at: IsoDateTime,
   last_login_at: IsoDateTime.nullable(),
 });
@@ -140,18 +154,26 @@ export type AdminUser = z.infer<typeof AdminUserSchema>;
 /** Body of PUT /admin/users/{id}/status (in spec). */
 export const UserStatusChangeSchema = z.object({ status: z.enum(USER_STATUSES) });
 
-/** payouts in the backend models, as the admin finance page lists them. */
+/** models.AdminPayout: GET /admin/payouts. */
 export const AdminPayoutSchema = z.object({
   id: z.uuid(),
+  organizer_id: z.uuid(),
+  event_id: z.uuid(),
   organizer_name: z.string(),
   event_title: z.string(),
   gross_amount: z.number().nonnegative(),
   commission_amount: z.number().nonnegative(),
   net_amount: z.number().nonnegative(),
-  status: z.enum(["scheduled", "processing", "paid"]),
+  status: z.enum(PAYOUT_STATUSES),
   scheduled_at: IsoDateTime,
   paid_at: IsoDateTime.nullable(),
   bank_reference: z.string().nullable(),
+  /** Shown in full to admins, who send the money. */
+  bank_account: z.object({
+    bank_name: z.string().nullable(),
+    account_holder: z.string().nullable(),
+    account_number: z.string().nullable(),
+  }),
 });
 export type AdminPayout = z.infer<typeof AdminPayoutSchema>;
 
@@ -167,6 +189,8 @@ export const PayoutCandidateSchema = z.object({
   commission_rate_percent: z.number().nonnegative(),
   commission_amount: z.number().nonnegative(),
   net_amount: z.number().nonnegative(),
+  /** H+3 after the event ended. */
+  scheduled_at: IsoDateTime,
 });
 export type PayoutCandidate = z.infer<typeof PayoutCandidateSchema>;
 
@@ -179,6 +203,13 @@ export const FinanceSummarySchema = z.object({
   scheduled_payouts_total: z.number().nonnegative(),
 });
 export type FinanceSummary = z.infer<typeof FinanceSummarySchema>;
+
+/** A review as the admin moderation page lists it, with the show it was written for. */
+export interface ModeratedReview {
+  review: Review;
+  show_title: string;
+  event_slug: string;
+}
 
 /**
  * An admin refund that skips the 7-day rule for force majeure (PRD §9.1). Becomes a

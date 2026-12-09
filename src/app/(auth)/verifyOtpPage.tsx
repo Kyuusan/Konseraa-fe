@@ -2,22 +2,25 @@
 
 import { REGEXP_ONLY_DIGITS } from "input-otp";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { type SubmitEvent, useEffect, useState } from "react";
+import { type SubmitEvent, startTransition, useActionState, useEffect, useState } from "react";
 import { Button } from "@/components/animate-ui/components/buttons/button";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
-import { AuthHeading, SubmitButton } from "./authUi";
+import { OTP_LENGTH } from "@/types/auth";
+import { resendOtpAction, verifyOtpAction } from "./actions";
+import { AuthHeading, FormMessage, SubmitButton } from "./authUi";
 
-const OTP_LENGTH = 6;
 const RESEND_SECONDS = 60;
 
 const SLOT =
   "h-14 flex-1 rounded-[10px] border border-text-primary/12 bg-bg-surface-2 font-heading text-2xl font-semibold first:rounded-l-[10px] first:border-l last:rounded-r-[10px] data-[active=true]:border-accent-pink data-[active=true]:ring-1 data-[active=true]:ring-accent-pink sm:h-16 dark:bg-bg-surface-2";
 
-export default function VerifyOtpPage({ email }: { email?: string }) {
-  const router = useRouter();
+const linkClass = "font-medium text-accent-lime underline-offset-4 hover:underline";
+
+export default function VerifyOtpPage({ email, hasPendingSignup }: { email?: string; hasPendingSignup: boolean }) {
   const [code, setCode] = useState("");
   const [secondsLeft, setSecondsLeft] = useState(RESEND_SECONDS);
+  const [verifyState, verify, verifying] = useActionState(verifyOtpAction, undefined);
+  const [resendState, resend, resending] = useActionState(resendOtpAction, undefined);
   const isComplete = code.length === OTP_LENGTH;
 
   useEffect(() => {
@@ -26,10 +29,36 @@ export default function VerifyOtpPage({ email }: { email?: string }) {
     return () => clearTimeout(timer);
   }, [secondsLeft]);
 
+  // The profile id from sign-up lives in a short-lived cookie; without it the code cannot be checked.
+  if (!hasPendingSignup) {
+    return (
+      <>
+        <AuthHeading title="This sign-up has expired" subtitle="Create your account again and we'll send you a new code." />
+        <p className="mt-10 text-center text-sm text-text-muted">
+          <Link href="/register" className={linkClass}>
+            Back to sign up
+          </Link>
+        </p>
+      </>
+    );
+  }
+
+  function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!isComplete) return;
+    const formData = new FormData();
+    formData.set("code", code);
+    if (email) formData.set("email", email);
+    startTransition(() => verify(formData));
+  }
+
   function handleResend() {
     setCode("");
     setSecondsLeft(RESEND_SECONDS);
+    startTransition(() => resend());
   }
+
+  const message = verifyState?.error ?? resendState?.error;
 
   return (
     <>
@@ -43,13 +72,9 @@ export default function VerifyOtpPage({ email }: { email?: string }) {
         }
       />
 
-      <form
-        onSubmit={(event: SubmitEvent<HTMLFormElement>) => {
-          event.preventDefault();
-          if (isComplete) router.push("/profiling");
-        }}
-        className="mt-10 space-y-6"
-      >
+      <form onSubmit={handleSubmit} className="mt-10 space-y-6">
+        {message && <FormMessage tone="error">{message}</FormMessage>}
+        {!message && resendState?.notice && <FormMessage tone="notice">{resendState.notice}</FormMessage>}
         <InputOTP
           maxLength={OTP_LENGTH}
           pattern={REGEXP_ONLY_DIGITS}
@@ -66,7 +91,7 @@ export default function VerifyOtpPage({ email }: { email?: string }) {
           </InputOTPGroup>
         </InputOTP>
 
-        <SubmitButton disabled={!isComplete}>Verify</SubmitButton>
+        <SubmitButton disabled={!isComplete || verifying}>{verifying ? "Verifying…" : "Verify"}</SubmitButton>
       </form>
 
       <div className="mt-6 space-y-2 text-center text-sm text-text-muted">
@@ -75,14 +100,20 @@ export default function VerifyOtpPage({ email }: { email?: string }) {
           {secondsLeft > 0 ? (
             <span className="font-medium text-text-primary">Resend in {secondsLeft}s</span>
           ) : (
-            <Button variant="link" hoverScale={1} onClick={handleResend} className="h-auto p-0 font-medium text-accent-lime">
+            <Button
+              variant="link"
+              hoverScale={1}
+              onClick={handleResend}
+              disabled={resending}
+              className="h-auto p-0 font-medium text-accent-lime"
+            >
               Resend code
             </Button>
           )}
         </p>
         <p>
           Wrong email?{" "}
-          <Link href="/register" className="font-medium text-accent-lime underline-offset-4 hover:underline">
+          <Link href="/register" className={linkClass}>
             Change it
           </Link>
         </p>

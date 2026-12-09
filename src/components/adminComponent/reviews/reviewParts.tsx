@@ -34,8 +34,17 @@ export function DocumentChip({ label, file, url }: DocumentChipProps) {
           </>
         ) : url ? (
           <>
-            <p className="truncate text-sm font-semibold">{documentName(url)}</p>
-            <p className="text-xs text-text-primary/70">{url.toLowerCase().endsWith(".pdf") ? "PDF" : "Image"}</p>
+            <p className="truncate text-sm font-semibold">
+              {url.startsWith("/private-documents/") ? "Uploaded document" : documentName(url)}
+            </p>
+            <a
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-xs font-medium text-accent-lime underline-offset-4 hover:underline"
+            >
+              Open in a new tab
+            </a>
           </>
         ) : (
           <p className="text-sm text-text-primary/70">Not provided</p>

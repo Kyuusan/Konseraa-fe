@@ -9,9 +9,9 @@ export const formatDiscount = (promo: Pick<Promo, "discount_type" | "discount_va
     ? `${promo.discount_value}% off${promo.max_discount_amount ? `, up to ${formatPrice(promo.max_discount_amount)}` : ""}`
     : `${formatPrice(promo.discount_value)} off`;
 
-export const formatValidity = (promo: Pick<Promo, "starts_at" | "ends_at">) =>
-  `${formatDateTime(promo.starts_at, PROMO_TIME_ZONE, { day: "numeric", month: "short" })} – ${formatDateTime(
-    promo.ends_at,
+export const formatValidity = (promo: Pick<Promo, "valid_from" | "valid_until">) =>
+  `${formatDateTime(promo.valid_from, PROMO_TIME_ZONE, { day: "numeric", month: "short" })} – ${formatDateTime(
+    promo.valid_until,
     PROMO_TIME_ZONE,
     { day: "numeric", month: "short", year: "numeric" },
   )}`;

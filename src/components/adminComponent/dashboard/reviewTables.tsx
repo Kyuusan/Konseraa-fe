@@ -38,7 +38,7 @@ export function EventReviewTable({ reviews }: { reviews: PendingEventReview[] })
                 <p className="text-xs text-text-primary/70">{review.organizer_name}</p>
               </TableCell>
               <TableCell className="text-text-primary/80">{review.city}</TableCell>
-              <TableCell className="whitespace-nowrap text-text-primary/80">{formatDate(review.starts_at, ADMIN_TIME_ZONE)}</TableCell>
+              <TableCell className="whitespace-nowrap text-text-primary/80">{review.starts_at ? formatDate(review.starts_at, ADMIN_TIME_ZONE) : "—"}</TableCell>
               <TableCell className="whitespace-nowrap text-text-primary/70">{submitted(review.submitted_at)}</TableCell>
               <TableCell>
                 <ButtonLink href={`/admin/events?review=${review.event_id}`} variant="outline" size="sm" className="rounded-full">

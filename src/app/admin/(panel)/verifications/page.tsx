@@ -1,4 +1,4 @@
-import { VERIFICATIONS } from "@/__fixtures__/adminReviews";
+import { getAdminVerifications } from "@/lib/api/admin";
 import { VerificationReviews } from "@/components/adminComponent/reviews/verificationReviews";
 import { param } from "@/components/userComponent/checkout/checkoutParams";
 import { PageHeader } from "@/components/userComponent/shared/pageHeader";
@@ -15,7 +15,7 @@ export default async function Page({ searchParams }: PageProps) {
         title="Organizer verifications"
         description="Check who is behind each organizer before they can sell tickets. Approving unlocks their organizer tools."
       />
-      <VerificationReviews items={VERIFICATIONS} initialOpenId={review} />
+      <VerificationReviews items={await getAdminVerifications()} initialOpenId={review} />
     </div>
   );
 }

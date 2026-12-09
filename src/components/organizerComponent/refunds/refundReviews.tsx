@@ -10,7 +10,8 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/tableBase";
 import { StatusBadge } from "@/components/userComponent/shared/statusBadge";
 import { formatDate, formatDateTime, formatPrice, formatTime } from "@/lib/format";
-import { REFUND_REASON_LABELS, REFUND_REASONS, type RefundRequest } from "@/types/refund";
+import { decideRefundAction } from "@/app/(main)/organizer/refunds/actions";
+import { REFUND_REASON_LABELS, REFUND_REASONS, type RefundRequest, refundReasonLabel } from "@/types/refund";
 import { OptionSelect } from "../shared/optionSelect";
 
 const CHECKLIST = [
@@ -20,8 +21,8 @@ const CHECKLIST = [
 
 const DAY = 24 * 60 * 60 * 1000;
 const requested = (item: RefundRequest) =>
-  formatDateTime(item.requested_at, item.venue_timezone, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-const daysBefore = (item: RefundRequest) => Math.floor((Date.parse(item.session_start_at) - Date.parse(item.requested_at)) / DAY);
+  formatDateTime(item.created_at, item.venue_timezone, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const daysBefore = (item: RefundRequest) => Math.floor((Date.parse(item.session_start_at) - Date.parse(item.created_at)) / DAY);
 
 const ALL = "all";
 const unique = (values: string[]) => [...new Set(values)];
@@ -125,12 +126,10 @@ export function RefundReviews({ items }: { items: RefundRequest[] }) {
       emptyWaiting="No refund requests are waiting."
       sheetTitle={(item) => `Refund ${item.booking_code}`}
       sheetDescription={(item) => `${item.buyer_name} · requested ${requested(item)}`}
-      applyDecision={(item, decision, decidedAt) => ({
-        ...item,
-        status: decision.approved ? ("approved" as const) : ("rejected" as const),
-        rejection_reason: decision.approved ? null : decision.rejection_reason,
-        decided_at: decidedAt,
-      })}
+      submitDecision={async (item, decision) => {
+        const answer = await decideRefundAction(item.id, decision);
+        return answer.ok ? { ok: true, item: { ...item, ...answer.data } } : answer;
+      }}
       renderTable={(rows, open) => (
         <div className="overflow-hidden rounded-[20px] bg-bg-surface">
           <Table className="min-w-200">
@@ -196,7 +195,7 @@ export function RefundReviews({ items }: { items: RefundRequest[] }) {
           </ReviewSection>
           <ReviewSection title="Reason">
             <div className="space-y-1 rounded-2xl bg-bg-surface-2 p-4 text-sm">
-              <p className="font-semibold">{REFUND_REASON_LABELS[item.reason]}</p>
+              <p className="font-semibold">{refundReasonLabel(item.reason)}</p>
               {item.note && <p className="whitespace-pre-line text-text-primary/80">{item.note}</p>}
               <p className="text-xs text-text-primary/60">Requested {daysBefore(item)} days before the show</p>
             </div>
@@ -212,7 +211,7 @@ export function RefundReviews({ items }: { items: RefundRequest[] }) {
               />
             ) : (
               <DecisionResult
-                status={item.status}
+                status={item.status === "rejected" ? "rejected" : "approved"}
                 decidedAt={item.decided_at}
                 reason={item.rejection_reason}
                 approvedNote="Refunded in full. The tickets were cancelled and their seats went back on sale."

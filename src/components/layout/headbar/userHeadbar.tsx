@@ -1,10 +1,10 @@
 "use client";
 
 import { Heart, LogOut, Receipt, User } from "lucide-react";
-import { getUnreadCount } from "@/__fixtures__/notifications";
+import { ButtonLink } from "@/components/userComponent/shared/buttonLink";
 import { BrandLogo } from "../shared/brandLogo";
-import { USER_NAV } from "../shared/navigation";
-import { ProfileMenu, type ProfileLink } from "../shared/profileMenu";
+import { LOGOUT_HREF, USER_NAV } from "../shared/navigation";
+import { type HeadbarAccount, ProfileMenu, type ProfileLink } from "../shared/profileMenu";
 import { HeadbarActions } from "./headbarActions";
 import { HeadbarShell } from "./headbarShell";
 import { NavPills } from "./navPills";
@@ -14,10 +14,11 @@ const PROFILE_LINKS: ProfileLink[] = [
   { label: "Profile", href: "/profile", icon: User },
   { label: "My orders", href: "/orders", icon: Receipt },
   { label: "Saved events", href: "/saved", icon: Heart },
-  { label: "Log out", href: "/login", icon: LogOut },
+  { label: "Log out", href: LOGOUT_HREF, icon: LogOut },
 ];
 
-export function UserHeadbar() {
+/** `account` is null for visitors browsing events before they sign in. */
+export function UserHeadbar({ account, unread }: { account: HeadbarAccount | null; unread: number }) {
   return (
     <>
       <HeadbarShell>
@@ -29,8 +30,16 @@ export function UserHeadbar() {
             <NavPills items={USER_NAV} />
           </div>
           <div className="col-start-3 flex items-center gap-2 justify-self-end">
-            <HeadbarActions notificationsHref="/notifications" unread={getUnreadCount("customer")} />
-            <ProfileMenu name="Demo User" email="user@konsera.test" links={PROFILE_LINKS} />
+            {account ? (
+              <>
+                <HeadbarActions notificationsHref="/notifications" unread={unread} />
+                <ProfileMenu name={account.name} email={account.email} links={PROFILE_LINKS} />
+              </>
+            ) : (
+              <ButtonLink href="/login" className="h-12 rounded-full bg-accent-lime px-6 font-semibold text-bg-base">
+                Sign in
+              </ButtonLink>
+            )}
           </div>
         </div>
       </HeadbarShell>

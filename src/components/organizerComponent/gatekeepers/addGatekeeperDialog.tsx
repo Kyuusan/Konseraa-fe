@@ -1,7 +1,8 @@
 "use client";
 
 import { Plus, Shuffle } from "lucide-react";
-import { type SubmitEvent, useState } from "react";
+import { type SubmitEvent, useState, useTransition } from "react";
+import { createGatekeeperAction } from "@/app/(main)/organizer/gatekeepers/actions";
 import { Button } from "@/components/animate-ui/components/buttons/button";
 import {
   Dialog,
@@ -18,7 +19,6 @@ import { FormField } from "../onboarding/formField";
 import { CredentialsCard, generatePassword } from "./credentialsCard";
 
 interface AddGatekeeperDialogProps {
-  organizerId: string;
   events: { id: string; title: string }[];
   takenEmails: string[];
   onCreate: (gatekeeper: Gatekeeper) => void;
@@ -26,8 +26,9 @@ interface AddGatekeeperDialogProps {
 
 const emptyForm = (): GatekeeperForm => ({ full_name: "", email: "", event_ids: [], password: generatePassword() });
 
-export function AddGatekeeperDialog({ organizerId, events, takenEmails, onCreate }: AddGatekeeperDialogProps) {
+export function AddGatekeeperDialog({ events, takenEmails, onCreate }: AddGatekeeperDialogProps) {
   const [open, setOpen] = useState(false);
+  const [pending, startSaving] = useTransition();
   const [values, setValues] = useState<GatekeeperForm>({ full_name: "", email: "", event_ids: [], password: "" });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [created, setCreated] = useState<{ name: string; email: string; password: string } | null>(null);
@@ -57,18 +58,16 @@ export function AddGatekeeperDialog({ organizerId, events, takenEmails, onCreate
     setErrors(next);
     if (!result.success || Object.keys(next).length > 0) return;
 
-    // Stands in for creating the account on the backend.
-    onCreate({
-      id: crypto.randomUUID(),
-      organizer_id: organizerId,
-      full_name: result.data.full_name,
-      email: result.data.email,
-      status: "active",
-      event_ids: result.data.event_ids,
-      last_active_at: null,
-      created_at: new Date().toISOString(),
+    const form = result.data;
+    startSaving(async () => {
+      const answer = await createGatekeeperAction(form);
+      if (!answer.ok) {
+        setErrors({ form: answer.error });
+        return;
+      }
+      onCreate(answer.data);
+      setCreated({ name: form.full_name, email: form.email, password: form.password });
     });
-    setCreated({ name: result.data.full_name, email: result.data.email, password: result.data.password });
   }
 
   return (
@@ -151,8 +150,13 @@ export function AddGatekeeperDialog({ organizerId, events, takenEmails, onCreate
                 </Button>
               </div>
             </FormField>
-            <Button type="submit" hoverScale={1.02} className="h-11 w-full rounded-full font-semibold">
-              Create account
+            {errors.form && (
+              <p role="alert" className="text-sm text-danger">
+                {errors.form}
+              </p>
+            )}
+            <Button type="submit" hoverScale={1.02} disabled={pending} className="h-11 w-full rounded-full font-semibold">
+              {pending ? "Creating…" : "Create account"}
             </Button>
           </form>
         )}

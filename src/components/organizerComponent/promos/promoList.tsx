@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import { deletePromoAction, setPromoActiveAction } from "@/app/(main)/organizer/promos/actions";
 import { Tabs, TabsContent, TabsContents, TabsList, TabsTrigger } from "@/components/animate-ui/components/radix/tabs";
 import type { Promo } from "@/types/promo";
 import { PROMO_FILTERS } from "./promoFormat";
@@ -11,10 +12,12 @@ interface PromoListProps {
   eventTitles: Record<string, string>;
 }
 
-// Turning a code on/off and deleting stand in for API calls: changes last until reload.
+// Turning a code on/off and deleting go to /promo-codes; the backend works out the new status.
 export function PromoList({ promos: initialPromos, eventTitles }: PromoListProps) {
   const [promos, setPromos] = useState(initialPromos);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [, startSaving] = useTransition();
 
   function handleCopy(promo: Promo) {
     void navigator.clipboard?.writeText(promo.code);
@@ -23,9 +26,21 @@ export function PromoList({ promos: initialPromos, eventTitles }: PromoListProps
   }
 
   function handleToggle(promo: Promo) {
-    const turningOn = !promo.is_active;
-    const status = turningOn ? (Date.parse(promo.starts_at) > Date.now() ? "scheduled" : "active") : "inactive";
-    setPromos((current) => current.map((item) => (item.id === promo.id ? { ...item, is_active: turningOn, status } : item)));
+    setError(null);
+    startSaving(async () => {
+      const answer = await setPromoActiveAction(promo.id, !promo.is_active);
+      if (answer.ok) setPromos((current) => current.map((item) => (item.id === promo.id ? answer.data : item)));
+      else setError(answer.error);
+    });
+  }
+
+  function handleDelete(promo: Promo) {
+    setError(null);
+    startSaving(async () => {
+      const answer = await deletePromoAction(promo.id);
+      if (answer.ok) setPromos((current) => current.filter((item) => item.id !== promo.id));
+      else setError(answer.error);
+    });
   }
 
   const groups = PROMO_FILTERS.map((filter) => ({
@@ -38,10 +53,16 @@ export function PromoList({ promos: initialPromos, eventTitles }: PromoListProps
     copiedId,
     onCopy: handleCopy,
     onToggle: handleToggle,
-    onDelete: (promo: Promo) => setPromos((current) => current.filter((item) => item.id !== promo.id)),
+    onDelete: handleDelete,
   };
 
   return (
+    <>
+    {error && (
+      <p role="alert" className="mb-4 rounded-2xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger">
+        {error}
+      </p>
+    )}
     <Tabs defaultValue="all" className="gap-6">
       <div className="-mx-3 overflow-x-auto px-3 scrollbar-none sm:mx-0 sm:px-0">
         <TabsList className="h-11 w-max rounded-full bg-bg-surface p-1">
@@ -60,5 +81,6 @@ export function PromoList({ promos: initialPromos, eventTitles }: PromoListProps
         ))}
       </TabsContents>
     </Tabs>
+    </>
   );
 }

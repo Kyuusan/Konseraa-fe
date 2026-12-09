@@ -23,7 +23,7 @@ export function BookingSummaryCard({ event, session, tiers, booking, promoCode }
         <p className="text-xs font-semibold tracking-widest text-text-muted uppercase">Booking {booking.booking_code}</p>
         <p className="font-heading text-lg leading-tight font-semibold">{event.title}</p>
         <p className="text-sm text-text-muted">
-          {session.name} · {formatDate(session.start_at, timeZone)} · {formatTime(session.start_at, timeZone)}
+          {session.session_name} · {formatDate(session.start_at, timeZone)} · {formatTime(session.start_at, timeZone)}
         </p>
         <p className="text-sm text-text-muted">{event.venue.name}, {event.venue.city}</p>
       </div>

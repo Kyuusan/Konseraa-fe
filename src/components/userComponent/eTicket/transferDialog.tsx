@@ -1,7 +1,8 @@
 "use client";
 
 import { Send } from "lucide-react";
-import { type SubmitEvent, useState } from "react";
+import { type SubmitEvent, useState, useTransition } from "react";
+import { transferTicketAction } from "@/app/(main)/tickets/actions";
 import { Button } from "@/components/animate-ui/components/buttons/button";
 import { Checkbox } from "@/components/animate-ui/components/radix/checkbox";
 import {
@@ -23,12 +24,13 @@ interface TransferDialogProps {
   onTransferred: (toEmail: string) => void;
 }
 
-// Stands in for POST /tickets/{id}/transfer. The H-1 lock (423) is checked before this opens.
+// POST /tickets/{id}/transfers. The H-1 lock is checked before this opens; the backend checks it again.
 export function TransferDialog({ ticket, ownerEmail, onTransferred }: TransferDialogProps) {
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState("");
   const [understood, setUnderstood] = useState(false);
   const [error, setError] = useState<string>();
+  const [pending, startSending] = useTransition();
 
   function handleOpenChange(next: boolean) {
     if (next) {
@@ -50,8 +52,16 @@ export function TransferDialog({ ticket, ownerEmail, onTransferred }: TransferDi
       setError("That's your own email. Enter the other person's email.");
       return;
     }
-    setOpen(false);
-    onTransferred(result.data.to_email);
+    const toEmail = result.data.to_email;
+    startSending(async () => {
+      const answer = await transferTicketAction(ticket.id, toEmail);
+      if (!answer.ok) {
+        setError(answer.error);
+        return;
+      }
+      setOpen(false);
+      onTransferred(toEmail);
+    });
   }
 
   return (
@@ -103,8 +113,8 @@ export function TransferDialog({ ticket, ownerEmail, onTransferred }: TransferDi
             <Button type="button" variant="ghost" hoverScale={1} onClick={() => setOpen(false)} className="rounded-full">
               Cancel
             </Button>
-            <Button type="submit" hoverScale={1.02} disabled={!understood} className="rounded-full px-5 font-semibold">
-              Send ticket
+            <Button type="submit" hoverScale={1.02} disabled={!understood || pending} className="rounded-full px-5 font-semibold">
+              {pending ? "Sending…" : "Send ticket"}
             </Button>
           </div>
         </form>

@@ -20,25 +20,19 @@ export function AuthHeading({ title, subtitle }: { title: string; subtitle: Reac
   );
 }
 
-export function SocialButtons() {
+/** Google sign-in runs through the /auth/google route handler (a full page navigation). */
+export function SocialButtons({ next }: { next?: string }) {
+  const href = next ? `/auth/google?next=${encodeURIComponent(next)}` : "/auth/google";
   return (
-    <div className="mt-10 grid gap-3 sm:grid-cols-2">
-      <SocialButton icon={<GoogleIcon />} label="Continue with Google" />
-      <SocialButton icon={<AppleIcon />} label="Continue with Apple" />
+    <div className="mt-10">
+      <Button variant="outline" hoverScale={1} className="h-12 w-full rounded-full px-4 text-sm font-medium xl:text-base" asChild>
+        {/* A plain link: the route handler redirects to Google, so client-side navigation must not intercept it. */}
+        <a href={href}>
+          <GoogleIcon />
+          <span className="whitespace-nowrap">Continue with Google</span>
+        </a>
+      </Button>
     </div>
-  );
-}
-
-function SocialButton({ icon, label }: { icon: ReactNode; label: string }) {
-  return (
-    <Button
-      variant="outline"
-      hoverScale={1}
-      className="h-12 w-full rounded-full px-4 text-sm font-medium xl:text-base"
-    >
-      {icon}
-      <span className="whitespace-nowrap">{label}</span>
-    </Button>
   );
 }
 
@@ -122,6 +116,21 @@ export function CheckboxLine({ name, required, children }: CheckboxLineProps) {
   );
 }
 
+/** The result of a form action: an error (danger) or a confirmation (lime). */
+export function FormMessage({ tone, children }: { tone: "error" | "notice"; children: ReactNode }) {
+  return (
+    <p
+      role={tone === "error" ? "alert" : "status"}
+      className={cn(
+        "rounded-2xl border px-4 py-3 text-sm",
+        tone === "error" ? "border-danger/50 text-danger" : "border-accent-lime/40 text-text-primary",
+      )}
+    >
+      {children}
+    </p>
+  );
+}
+
 export function SubmitButton({ children, disabled }: { children: ReactNode; disabled?: boolean }) {
   return (
     <Button
@@ -135,15 +144,7 @@ export function SubmitButton({ children, disabled }: { children: ReactNode; disa
   );
 }
 
-// lucide-react has no Google or Apple logos, so these brand marks stay as SVG.
-function AppleIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path d="M17.05 12.54c-.03-3.02 2.47-4.47 2.58-4.54-1.41-2.06-3.6-2.34-4.38-2.37-1.86-.19-3.64 1.1-4.58 1.1-.95 0-2.42-1.07-3.98-1.04-2.05.03-3.94 1.19-4.99 3.02-2.13 3.69-.54 9.16 1.53 12.15 1.01 1.46 2.22 3.1 3.81 3.04 1.53-.06 2.11-.99 3.96-.99s2.37.99 3.99.96c1.65-.03 2.69-1.49 3.69-2.96 1.16-1.69 1.64-3.33 1.66-3.41-.04-.02-3.2-1.23-3.24-4.87ZM14.03 3.66c.84-1.02 1.41-2.43 1.25-3.84-1.21.05-2.68.81-3.55 1.83-.78.9-1.46 2.34-1.28 3.72 1.35.1 2.73-.69 3.58-1.71Z" />
-    </svg>
-  );
-}
-
+// lucide-react has no Google logo, so the brand mark stays as SVG.
 function GoogleIcon() {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">

@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useState, useTransition } from "react";
 import { Tabs, TabsContent, TabsContents, TabsList, TabsTrigger } from "@/components/animate-ui/components/radix/tabs";
 import {
   Sheet,
@@ -21,8 +21,8 @@ interface ReviewQueueProps<T> {
   initialOpenId?: string;
   renderTable: (items: T[], open: (id: string) => void) => ReactNode;
   renderDetail: (item: T, decide: (decision: ReviewDecision) => void) => ReactNode;
-  /** The item after the decision, as the API would return it. */
-  applyDecision: (item: T, decision: ReviewDecision, decidedAt: string) => T;
+  /** Sends the decision to the backend and returns the item as it is now. */
+  submitDecision: (item: T, decision: ReviewDecision) => Promise<DecisionAnswer<T>>;
   sheetTitle: (item: T) => string;
   sheetDescription: (item: T) => string;
   emptyWaiting: string;
@@ -31,8 +31,10 @@ interface ReviewQueueProps<T> {
   filter?: (item: T) => boolean;
 }
 
-// Shared by the event and organizer reviews: Waiting / Decided tabs, a table, and
-// the detail with the decision in a side sheet. Decisions last until reload.
+export type DecisionAnswer<T> = { ok: true; item: T } | { ok: false; error: string };
+
+// Shared by the event, organizer and refund reviews: Waiting / Decided tabs, a table,
+// and the detail with the decision in a side sheet.
 export function ReviewQueue<T>({
   items: initial,
   getId,
@@ -40,7 +42,7 @@ export function ReviewQueue<T>({
   initialOpenId,
   renderTable,
   renderDetail,
-  applyDecision,
+  submitDecision,
   sheetTitle,
   sheetDescription,
   emptyWaiting,
@@ -50,6 +52,8 @@ export function ReviewQueue<T>({
   const router = useRouter();
   const pathname = usePathname();
   const [items, setItems] = useState(initial);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startSaving] = useTransition();
   const [openId, setOpenId] = useState<string | null>(
     initialOpenId && initial.some((item) => getId(item) === initialOpenId) ? initialOpenId : null,
   );
@@ -61,14 +65,23 @@ export function ReviewQueue<T>({
 
   function close() {
     setOpenId(null);
+    setError(null);
     // Drop ?review= so a refresh does not reopen it.
     router.replace(pathname, { scroll: false });
   }
 
   function decide(decision: ReviewDecision) {
-    if (!open) return;
-    const decidedAt = new Date().toISOString();
-    setItems((current) => current.map((item) => (getId(item) === getId(open) ? applyDecision(item, decision, decidedAt) : item)));
+    if (!open || pending) return;
+    const id = getId(open);
+    setError(null);
+    startSaving(async () => {
+      const answer = await submitDecision(open, decision);
+      if (!answer.ok) {
+        setError(answer.error);
+        return;
+      }
+      setItems((current) => current.map((item) => (getId(item) === id ? answer.item : item)));
+    });
   }
 
   const tabs = [
@@ -108,7 +121,21 @@ export function ReviewQueue<T>({
                 <SheetTitle className="font-heading text-2xl">{sheetTitle(open)}</SheetTitle>
                 <SheetDescription className="text-text-primary/70">{sheetDescription(open)}</SheetDescription>
               </SheetHeader>
-              <div className="space-y-6 p-6">{renderDetail(open, decide)}</div>
+              <div className="space-y-6 p-6">
+                {(error || pending) && (
+                  <p
+                    role={error ? "alert" : "status"}
+                    className={
+                      error
+                        ? "rounded-2xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger"
+                        : "text-sm text-text-primary/70"
+                    }
+                  >
+                    {error ?? "Saving the decision…"}
+                  </p>
+                )}
+                {renderDetail(open, decide)}
+              </div>
             </>
           )}
         </SheetContent>

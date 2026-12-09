@@ -23,7 +23,10 @@ export function TierTable({ tiers }: { tiers: TicketTier[] }) {
         <TableBody>
           {tiers.map((tier) => (
             <TableRow key={tier.id}>
-              <TableCell className="font-medium">{tier.name}</TableCell>
+              <TableCell className="font-medium">
+                {tier.name}
+                {tier.allow_reentry && <span className="ml-2 text-xs font-semibold text-accent-lime">Multi-entry</span>}
+              </TableCell>
               <TableCell className="text-text-primary/70">{TIER_TYPE_LABELS[tier.tier_type]}</TableCell>
               <TableCell className="text-right font-semibold tabular-nums">{formatPrice(tier.price)}</TableCell>
               <TableCell className="text-right tabular-nums">{tier.max_per_transaction}</TableCell>

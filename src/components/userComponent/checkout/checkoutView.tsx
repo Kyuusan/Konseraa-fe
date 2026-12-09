@@ -2,40 +2,45 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { previewBooking } from "@/__fixtures__/checkout";
+import { useState, useTransition } from "react";
+import { applyPromoAction, payAction } from "@/app/(main)/checkout/actions";
 import { Button } from "@/components/animate-ui/components/buttons/button";
 import { useRemaining } from "@/hooks/use-now";
 import { formatDate, formatPrice, formatTime } from "@/lib/format";
-import type { CartItem, PaymentMethod } from "@/types/booking";
+import type { Booking } from "@/types/booking";
 import type { ConcertEvent, EventSession, TicketTier } from "@/types/event";
+import { openSnap, type SnapConfig } from "../payment/snap";
 import { Countdown } from "../shared/countdown";
 import { EmptyState } from "../shared/emptyState";
 import { Perforation } from "../shared/perforation";
 import { TicketCard } from "../shared/ticketCard";
-import { type CheckoutSelection, toCheckoutQuery } from "./checkoutParams";
 import { CostSummary } from "./costSummary";
 import { OrderItems } from "./orderItems";
-import { PaymentMethodPicker } from "./paymentMethodPicker";
 import { PromoCodeField } from "./promoCodeField";
 
 interface CheckoutViewProps {
   event: ConcertEvent;
   session: EventSession;
   tiers: TicketTier[];
-  cartItems: CartItem[];
-  paymentMethods: PaymentMethod[];
-  selection: CheckoutSelection;
+  /** The booking POST /checkout/bookings opened: totals are the backend's. */
+  initialBooking: Booking;
+  /** A promo was applied before this page loaded. */
+  promoApplied: boolean;
+  /** Snap popup settings; null opens the Snap page instead. */
+  snap: SnapConfig | null;
 }
 
-export function CheckoutView({ event, session, tiers, cartItems, paymentMethods, selection }: CheckoutViewProps) {
+export function CheckoutView({ event, session, tiers, initialBooking, promoApplied, snap }: CheckoutViewProps) {
   const router = useRouter();
-  const [promo, setPromo] = useState<string | undefined>();
-  const [method, setMethod] = useState("");
-  const remaining = useRemaining(selection.heldUntil);
-  // Stands in for POST /bookings, which returns the server-calculated totals.
-  const { booking, promoError } = previewBooking(cartItems, promo);
+  const [booking, setBooking] = useState(initialBooking);
+  const [promo, setPromo] = useState<string | undefined>(promoApplied ? "Applied" : undefined);
+  const [promoError, setPromoError] = useState<string | null>(null);
+  const [payError, setPayError] = useState<string>();
+  const [applying, startApplying] = useTransition();
+  const [paying, startPaying] = useTransition();
+  const remaining = useRemaining(booking.hold_expires_at);
   const timeZone = event.venue.timezone;
+  const free = booking.total_amount === 0;
 
   if (remaining === 0) {
     return (
@@ -51,10 +56,33 @@ export function CheckoutView({ event, session, tiers, cartItems, paymentMethods,
     );
   }
 
+  function applyPromo(code: string | undefined) {
+    if (!code || promo) return;
+    setPromoError(null);
+    startApplying(async () => {
+      const answer = await applyPromoAction(booking.id, code);
+      if (answer.ok) {
+        setBooking(answer.booking);
+        setPromo(code.toUpperCase());
+      } else {
+        setPromoError(answer.error);
+      }
+    });
+  }
+
   function pay() {
-    const extra: Record<string, string> = { method, started_at: new Date().toISOString() };
-    if (promo && !promoError) extra.promo = promo;
-    router.push(`/payment/${booking.booking_code}?${toCheckoutQuery(selection, extra)}`);
+    setPayError(undefined);
+    startPaying(async () => {
+      const answer = await payAction(booking.id);
+      if (!answer.ok) {
+        setPayError(answer.error);
+        return;
+      }
+      const paymentPage = `/payment/${encodeURIComponent(booking.booking_code)}`;
+      // Free orders are paid already; the payment page sends them on to the success page.
+      if (!answer.paymentUrl) router.push(paymentPage);
+      else await openSnap(answer.paymentUrl, snap, () => router.push(paymentPage));
+    });
   }
 
   return (
@@ -62,20 +90,29 @@ export function CheckoutView({ event, session, tiers, cartItems, paymentMethods,
       <div className="space-y-8">
         <p className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-bg-surface px-5 py-4 text-sm">
           <span className="text-text-muted">Your tickets are held for</span>
-          <Countdown until={selection.heldUntil} />
+          <Countdown until={booking.hold_expires_at} />
         </p>
 
         <section aria-labelledby="items-heading" className="space-y-4">
-          <h2 id="items-heading" className="font-heading text-xl font-semibold">Tickets</h2>
+          <h2 id="items-heading" className="font-heading text-xl font-semibold">
+            Tickets
+          </h2>
           <div className="rounded-[20px] bg-bg-surface p-5">
-            <OrderItems items={cartItems} tiers={tiers} />
+            <OrderItems items={booking.items} tiers={tiers} />
           </div>
         </section>
 
-        <section aria-labelledby="payment-heading" className="space-y-4">
-          <h2 id="payment-heading" className="font-heading text-xl font-semibold">Payment method</h2>
-          <PaymentMethodPicker methods={paymentMethods} value={method} onChange={setMethod} />
-        </section>
+        {!free && (
+          <section aria-labelledby="payment-heading" className="space-y-4">
+            <h2 id="payment-heading" className="font-heading text-xl font-semibold">
+              Payment
+            </h2>
+            <p className="rounded-[20px] bg-bg-surface p-5 text-sm text-text-primary/80">
+              You choose how to pay (virtual account, QRIS, e-wallet and more) in the secure Midtrans window that opens when you continue.
+              Your tickets are issued as soon as the payment is confirmed.
+            </p>
+          </section>
+        )}
       </div>
 
       <aside aria-label="Order summary">
@@ -84,20 +121,21 @@ export function CheckoutView({ event, session, tiers, cartItems, paymentMethods,
             <p className="text-xs font-semibold tracking-widest text-text-muted uppercase">Order summary</p>
             <p className="font-heading text-lg leading-tight font-semibold">{event.title}</p>
             <p className="text-sm text-text-muted">
-              {session.name} · {formatDate(session.start_at, timeZone)} · {formatTime(session.start_at, timeZone)}
+              {session.session_name} · {formatDate(session.start_at, timeZone)} · {formatTime(session.start_at, timeZone)}
             </p>
           </div>
           <Perforation />
           <div className="space-y-5 p-5">
-            <PromoCodeField applied={promoError ? undefined : promo} error={promoError} onApply={setPromo} />
-            <CostSummary booking={booking} promoCode={promoError ? undefined : promo} />
-            <Button
-              onClick={pay}
-              disabled={method === ""}
-              hoverScale={1.02}
-              className="h-12 w-full rounded-full text-base font-semibold"
-            >
-              {method === "" ? "Choose a payment method" : `Pay ${formatPrice(booking.total_amount)}`}
+            {!free && <PromoCodeField applied={promo} error={promoError} onApply={applyPromo} />}
+            {applying && <p className="text-xs text-text-muted">Checking the code…</p>}
+            <CostSummary booking={booking} promoCode={promo} />
+            {payError && (
+              <p role="alert" className="text-sm text-danger">
+                {payError}
+              </p>
+            )}
+            <Button onClick={pay} disabled={paying} hoverScale={1.02} className="h-12 w-full rounded-full text-base font-semibold">
+              {paying ? "Starting payment…" : free ? "Get free tickets" : `Pay ${formatPrice(booking.total_amount)}`}
             </Button>
           </div>
         </TicketCard>

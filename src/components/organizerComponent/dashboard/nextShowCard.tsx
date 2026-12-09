@@ -13,7 +13,7 @@ export function NextShowCard({ event }: { event: OrganizerEvent | undefined }) {
     );
   }
 
-  const percent = Math.round((event.tickets_sold / event.ticket_capacity) * 100);
+  const percent = event.ticket_capacity > 0 ? Math.round((event.tickets_sold / event.ticket_capacity) * 100) : 0;
   const timeZone = event.venue.timezone;
 
   return (
@@ -29,7 +29,9 @@ export function NextShowCard({ event }: { event: OrganizerEvent | undefined }) {
           <div className="min-w-0 space-y-1">
             <p className="truncate font-heading text-xl font-bold">{event.title}</p>
             <p className="text-sm text-text-primary/70">
-              {formatDate(event.starts_at, timeZone)} · {formatTime(event.starts_at, timeZone)}
+              {event.starts_at
+                ? `${formatDate(event.starts_at, timeZone)} · ${formatTime(event.starts_at, timeZone)}`
+                : "Date not set"}
             </p>
             <p className="text-sm text-text-primary/70">
               {formatNumber(event.tickets_sold)} of {formatNumber(event.ticket_capacity)} sold

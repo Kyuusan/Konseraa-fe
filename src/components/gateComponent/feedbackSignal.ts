@@ -6,6 +6,8 @@ const TONES: Record<CheckInResult, { frequencies: number[]; vibrate: number[] }>
   duplicate: { frequencies: [520, 520], vibrate: [120, 80, 120] },
   expired: { frequencies: [300, 300], vibrate: [300, 100, 300] },
   invalid: { frequencies: [220, 220], vibrate: [300, 100, 300] },
+  not_yet_open: { frequencies: [520, 520], vibrate: [120, 80, 120] },
+  closed: { frequencies: [520, 520], vibrate: [120, 80, 120] },
 };
 
 export function signalResult(result: CheckInResult) {

@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
-import { getOrganizerEvents } from "@/__fixtures__/organizerEvents";
-import { getPromos } from "@/__fixtures__/promos";
+import { getOrganizerEvents } from "@/lib/api/events";
+import { getPromos } from "@/lib/api/promos";
 import { PromoForm } from "@/components/organizerComponent/promos/promoForm";
 import { PROMO_TIME_ZONE } from "@/components/organizerComponent/promos/promoFormat";
 import { requireApprovedOrganizer } from "@/components/organizerComponent/requireApprovedOrganizer";
@@ -19,7 +19,7 @@ const dayOf = (iso: string) =>
 export default async function Page({ params }: PageProps) {
   await requireApprovedOrganizer();
   const { id } = await params;
-  const promos = getPromos();
+  const promos = await getPromos();
   const promo = promos.find((item) => item.id === id);
   if (!promo) notFound();
 
@@ -30,7 +30,7 @@ export default async function Page({ params }: PageProps) {
   );
 
   // Codes that were used stay as they are, so past bookings keep their discount history.
-  if (promo.used_count > 0) {
+  if (promo.usage_count > 0) {
     return (
       <div className="space-y-8">
         <PageHeader eyebrow="Promo codes" title={`Edit ${promo.code}`} actions={back} />
@@ -43,7 +43,7 @@ export default async function Page({ params }: PageProps) {
     );
   }
 
-  const events = getOrganizerEvents()
+  const events = (await getOrganizerEvents())
     .filter((event) => SELLABLE.includes(event.status))
     .map((event) => ({ id: event.id, title: event.title, min_price: event.min_price }));
 
@@ -51,6 +51,7 @@ export default async function Page({ params }: PageProps) {
     <div className="space-y-8">
       <PageHeader eyebrow="Promo codes" title={`Edit ${promo.code}`} description="Nobody has used this code yet, so everything can still change." actions={back} />
       <PromoForm
+        promoId={promo.id}
         events={events}
         takenCodes={promos.filter((item) => item.id !== promo.id).map((item) => item.code)}
         initial={{
@@ -59,10 +60,10 @@ export default async function Page({ params }: PageProps) {
           discount_value: String(promo.discount_value),
           max_discount_amount: promo.max_discount_amount ? String(promo.max_discount_amount) : "",
           event_id: promo.event_id ?? "all",
-          usage_limit: String(promo.usage_limit),
+          usage_limit: promo.usage_limit ? String(promo.usage_limit) : "",
           per_user_limit: String(promo.per_user_limit),
-          starts_on: dayOf(promo.starts_at),
-          ends_on: dayOf(promo.ends_at),
+          starts_on: dayOf(promo.valid_from),
+          ends_on: dayOf(promo.valid_until),
         }}
       />
     </div>

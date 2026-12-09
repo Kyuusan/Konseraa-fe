@@ -2,6 +2,9 @@
 
 import { ChevronDown, type LucideIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { startTransition } from "react";
+import { logoutAction } from "@/lib/auth/logout";
+import { LOGOUT_HREF } from "./navigation";
 import { Button } from "@/components/animate-ui/components/buttons/button";
 import {
   DropdownMenu,
@@ -17,6 +20,9 @@ export interface ProfileLink {
   href: string;
   icon: LucideIcon;
 }
+
+/** The signed-in account shown in a headbar. */
+export type HeadbarAccount = { name: string; email: string };
 
 interface ProfileMenuProps {
   name: string;
@@ -61,7 +67,11 @@ export function ProfileMenu({ name, email, links }: ProfileMenuProps) {
         </DropdownMenuLabel>
         <DropdownMenuSeparator className="xl:hidden" />
         {links.map(({ label, href, icon: Icon }) => (
-          <DropdownMenuItem key={label} onSelect={() => router.push(href)} className="h-10 rounded-[10px] px-3">
+          <DropdownMenuItem
+            key={label}
+            onSelect={() => (href === LOGOUT_HREF ? startTransition(() => logoutAction()) : router.push(href))}
+            className="h-10 rounded-[10px] px-3"
+          >
             <Icon aria-hidden="true" />
             {label}
           </DropdownMenuItem>

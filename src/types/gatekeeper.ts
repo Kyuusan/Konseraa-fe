@@ -1,23 +1,24 @@
 import { z } from "zod";
 
-// Gatekeepers are users with the `gatekeeper` role (PRD §3A). The spec has no
-// endpoints for creating them or assigning them to events: everything marked
-// "not in spec" here is a proposal for the backend.
+// Gatekeepers are users with the `gatekeeper` role, created by an organizer and
+// assigned to some of its events (konsera-backend models/gate_model.go).
 
 const IsoDateTime = z.iso.datetime({ offset: true });
 
 export const GATEKEEPER_STATUSES = ["active", "disabled"] as const;
 
-/** Not in spec: a gatekeeper account as the organizer sees it. */
+/** models.Gatekeeper: GET /organizer/gatekeepers. */
 export const GatekeeperSchema = z.object({
   id: z.uuid(),
   organizer_id: z.uuid(),
   full_name: z.string(),
   email: z.email(),
   status: z.enum(GATEKEEPER_STATUSES),
-  /** Not in spec: events this gatekeeper may scan for (no assignment table yet). */
-  event_ids: z.array(z.uuid()),
-  last_active_at: IsoDateTime.nullable(),
+  /** Still on the temporary password the organizer set. */
+  must_change_password: z.boolean(),
+  /** Events this gatekeeper may scan for. */
+  event_ids: z.array(z.uuid()).nullable().transform((value) => value ?? []),
+  last_login_at: IsoDateTime.nullable(),
   created_at: IsoDateTime,
 });
 export type Gatekeeper = z.infer<typeof GatekeeperSchema>;
@@ -31,28 +32,64 @@ export const GatekeeperFormSchema = z.object({
 });
 export type GatekeeperForm = z.input<typeof GatekeeperFormSchema>;
 
-/** Results of POST /check-ins (openapi: success/duplicate/invalid/expired). */
-export const CHECK_IN_RESULTS = ["success", "duplicate", "invalid", "expired"] as const;
+/** models.GateSession: GET /gate/sessions. Gate hours come from the backend. */
+export const GateSessionApiSchema = z.object({
+  id: z.uuid(),
+  event_id: z.uuid(),
+  event_title: z.string(),
+  session_name: z.string().nullable(),
+  venue_name: z.string(),
+  venue_timezone: z.string(),
+  start_at: IsoDateTime,
+  end_at: IsoDateTime,
+  gate_open_at: IsoDateTime,
+  gate_close_at: IsoDateTime,
+});
+
+/** Results of POST /check-ins (check_ins.result in the backend). */
+export const CHECK_IN_RESULTS = ["success", "duplicate", "invalid", "expired", "not_yet_open", "closed"] as const;
 export type CheckInResult = (typeof CHECK_IN_RESULTS)[number];
 
-/** Not in spec (the 200 response has no schema): mirrors check_ins plus what the scanner shows. */
+/** models.CheckInOutcome: the answer to one scan. */
+export const CheckInOutcomeSchema = z.object({
+  result: z.enum(CHECK_IN_RESULTS),
+  message: z.string(),
+  ticket: z
+    .object({
+      ticket_code: z.string(),
+      holder_name: z.string(),
+      tier_name: z.string(),
+      session_name: z.string().nullable(),
+      event_title: z.string(),
+    })
+    .nullable(),
+  scanned_at: IsoDateTime,
+});
+export type CheckInOutcome = z.infer<typeof CheckInOutcomeSchema>;
+
+/** models.CheckInLog: GET /gate/sessions/{id}/check-ins. */
 export const CheckInSchema = z.object({
   id: z.uuid(),
   result: z.enum(CHECK_IN_RESULTS),
-  ticket_code: z.string().nullable(),
-  holder_name: z.string().nullable(),
-  tier_name: z.string().nullable(),
+  ticket_code: z.string(),
+  holder_name: z.string(),
+  tier_name: z.string(),
   scanned_at: IsoDateTime,
   is_offline_sync: z.boolean(),
+  scanned_by: z.string(),
 });
 export type CheckIn = z.infer<typeof CheckInSchema>;
 
-/** Not in spec (GET /check-ins/stats/{event_id} has no schema). */
+/** models.CheckInStats: GET /gate/sessions/{id}/stats. */
 export const CheckInStatsSchema = z.object({
   event_session_id: z.uuid(),
   checked_in: z.int().nonnegative(),
   tickets_sold: z.int().nonnegative(),
   duplicates: z.int().nonnegative(),
-  by_tier: z.array(z.object({ tier_name: z.string(), checked_in: z.int().nonnegative(), sold: z.int().nonnegative() })),
+  invalid: z.int().nonnegative(),
+  by_tier: z
+    .array(z.object({ tier_name: z.string(), checked_in: z.int().nonnegative(), sold: z.int().nonnegative() }))
+    .nullable()
+    .transform((value) => value ?? []),
 });
 export type CheckInStats = z.infer<typeof CheckInStatsSchema>;

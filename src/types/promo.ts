@@ -1,9 +1,8 @@
 import { z } from "zod";
 
-// Not in spec: the spec only has `promo_code` on the booking request. These shapes
-// mirror promo_codes (PRD §6) with the agreed rules; confirm with backend.
+// models.PromoCode (GET /promo-codes) and the organizer's promo form.
 
-export const DISCOUNT_TYPES = ["percentage", "fixed"] as const;
+export const DISCOUNT_TYPES = ["percentage", "fixed_amount"] as const;
 export type DiscountType = (typeof DISCOUNT_TYPES)[number];
 
 /** Computed by the backend from the dates, usage and the active switch. */
@@ -16,17 +15,18 @@ export const PromoSchema = z.object({
   id: z.uuid(),
   code: z.string(),
   discount_type: z.enum(DISCOUNT_TYPES),
-  /** Percent (1–100) or an amount in USD. */
-  discount_value: z.number().positive(),
-  /** promo_codes.max_discount_amount (backend models): cap, in USD, for a percentage discount. */
-  max_discount_amount: z.number().positive().nullable().default(null),
+  /** Percent (1–100) or an amount in IDR. */
+  discount_value: z.number().nonnegative(),
+  /** Cap, in IDR, for a percentage discount. Left out of the JSON when there is none. */
+  max_discount_amount: z.number().nullish().transform((value) => value ?? null),
   /** null: valid for every event of the organizer. */
-  event_id: z.uuid().nullable(),
-  usage_limit: z.int().positive(),
+  event_id: z.uuid().nullish().transform((value) => value ?? null),
+  /** null: no total limit. */
+  usage_limit: z.int().nullish().transform((value) => value ?? null),
   per_user_limit: z.int().positive(),
-  used_count: z.int().nonnegative(),
-  starts_at: IsoDateTime,
-  ends_at: IsoDateTime,
+  usage_count: z.int().nonnegative(),
+  valid_from: IsoDateTime,
+  valid_until: IsoDateTime,
   is_active: z.boolean(),
   status: z.enum(PROMO_STATUSES),
 });
@@ -44,7 +44,7 @@ export const PromoFormSchema = z
     discount_type: z.enum(DISCOUNT_TYPES),
     discount_value: z.coerce.number<string>().positive("Enter a discount above 0."),
     /** Optional cap for a percentage discount; "" for none. */
-    max_discount_amount: z.string().trim().regex(/^(\d+(\.\d{1,2})?)?$/, "Enter an amount like 20 or 12.50."),
+    max_discount_amount: z.string().trim().regex(/^(\d+(\.\d{1,2})?)?$/, "Enter an amount like 50000."),
     /** "all" or an event id. */
     event_id: z.string().min(1),
     usage_limit: z.coerce.number<string>().int("Use a whole number.").positive("Enter how many times it can be used."),

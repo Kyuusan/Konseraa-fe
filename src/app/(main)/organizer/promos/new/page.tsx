@@ -1,5 +1,5 @@
-import { getOrganizerEvents } from "@/__fixtures__/organizerEvents";
-import { getPromos } from "@/__fixtures__/promos";
+import { getOrganizerEvents } from "@/lib/api/events";
+import { getPromos } from "@/lib/api/promos";
 import { PromoForm } from "@/components/organizerComponent/promos/promoForm";
 import { requireApprovedOrganizer } from "@/components/organizerComponent/requireApprovedOrganizer";
 import { ButtonLink } from "@/components/userComponent/shared/buttonLink";
@@ -10,7 +10,7 @@ const SELLABLE = ["published", "ongoing", "approved", "pending_review"];
 
 export default async function Page() {
   await requireApprovedOrganizer();
-  const events = getOrganizerEvents()
+  const events = (await getOrganizerEvents())
     .filter((event) => SELLABLE.includes(event.status))
     .map((event) => ({ id: event.id, title: event.title, min_price: event.min_price }));
 
@@ -26,7 +26,7 @@ export default async function Page() {
           </ButtonLink>
         }
       />
-      <PromoForm events={events} takenCodes={getPromos().map((promo) => promo.code)} />
+      <PromoForm events={events} takenCodes={(await getPromos()).map((promo) => promo.code)} />
     </div>
   );
 }

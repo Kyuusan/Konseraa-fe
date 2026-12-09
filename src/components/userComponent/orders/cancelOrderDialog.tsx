@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import { cancelOrderAction } from "@/app/(main)/checkout/actions";
 import { Button } from "@/components/animate-ui/components/buttons/button";
 import {
   Dialog,
@@ -18,9 +19,24 @@ interface CancelOrderDialogProps {
   triggerClassName?: string;
 }
 
-// Stands in for POST /bookings/{id}/cancel (in spec). Only for orders not paid yet.
+// DELETE /checkout/bookings/{id}: only for orders not paid yet; the tickets go back on sale.
 export function CancelOrderDialog({ bookingCode, onCancelled, triggerClassName }: CancelOrderDialogProps) {
   const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string>();
+  const [pending, startCancelling] = useTransition();
+
+  function cancel() {
+    setError(undefined);
+    startCancelling(async () => {
+      const answer = await cancelOrderAction(bookingCode);
+      if (!answer.ok) {
+        setError(answer.error);
+        return;
+      }
+      setOpen(false);
+      onCancelled();
+    });
+  }
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -37,6 +53,11 @@ export function CancelOrderDialog({ bookingCode, onCancelled, triggerClassName }
             cancelling it.
           </DialogDescription>
         </DialogHeader>
+        {error && (
+          <p role="alert" className="text-sm text-danger">
+            {error}
+          </p>
+        )}
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="ghost" hoverScale={1} onClick={() => setOpen(false)} className="rounded-full">
             Keep order
@@ -44,13 +65,11 @@ export function CancelOrderDialog({ bookingCode, onCancelled, triggerClassName }
           <Button
             variant="destructive"
             hoverScale={1}
-            onClick={() => {
-              setOpen(false);
-              onCancelled();
-            }}
+            disabled={pending}
+            onClick={cancel}
             className="rounded-full bg-danger font-semibold text-bg-base hover:bg-danger/90 dark:bg-danger"
           >
-            Cancel order
+            {pending ? "Cancelling…" : "Cancel order"}
           </Button>
         </div>
       </DialogContent>

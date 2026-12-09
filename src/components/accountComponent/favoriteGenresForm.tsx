@@ -1,20 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { Button } from "@/components/animate-ui/components/buttons/button";
 import { ChipToggleGroup } from "@/components/userComponent/shared/chipToggleGroup";
 import { FavoriteGenresSchema } from "@/types/user";
+import { saveFavoriteGenresAction } from "./actions";
 
 interface FavoriteGenresFormProps {
   genres: string[];
   initial: string[];
 }
 
-// Stands in for PUT /users/me/preferences { favorite_genres } (in spec).
+// Saves favorite_genres through PUT /users/me/preferences.
 export function FavoriteGenresForm({ genres, initial }: FavoriteGenresFormProps) {
   const [selected, setSelected] = useState(initial);
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState(false);
+  const [pending, startSaving] = useTransition();
 
   function save() {
     const result = FavoriteGenresSchema.safeParse({ favorite_genres: selected });
@@ -23,7 +25,11 @@ export function FavoriteGenresForm({ genres, initial }: FavoriteGenresFormProps)
       return;
     }
     setError(undefined);
-    setSaved(true);
+    startSaving(async () => {
+      const answer = await saveFavoriteGenresAction(result.data.favorite_genres);
+      if (answer.ok) setSaved(true);
+      else setError(answer.error ?? "We couldn't save your genres. Try again.");
+    });
   }
 
   return (
@@ -46,8 +52,8 @@ export function FavoriteGenresForm({ genres, initial }: FavoriteGenresFormProps)
           <p role="status" className="text-sm text-accent-lime">
             {saved && "Saved. Home recommendations follow these genres."}
           </p>
-          <Button hoverScale={1.02} onClick={save} className="h-11 rounded-full px-6 font-semibold">
-            Save genres
+          <Button hoverScale={1.02} onClick={save} disabled={pending} className="h-11 rounded-full px-6 font-semibold">
+            {pending ? "Saving…" : "Save genres"}
           </Button>
         </div>
       </div>

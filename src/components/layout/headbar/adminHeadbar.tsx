@@ -11,24 +11,23 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/animate-ui/components/radix/sheet";
-import { getUnreadCount } from "@/__fixtures__/notifications";
 import { BrandLogo } from "../shared/brandLogo";
-import { ADMIN_FOOTER_NAV, ADMIN_NAV, type NavItem } from "../shared/navigation";
-import { ProfileMenu, type ProfileLink } from "../shared/profileMenu";
+import { ADMIN_FOOTER_NAV, ADMIN_NAV, LOGOUT_HREF, type NavItem } from "../shared/navigation";
+import { type HeadbarAccount, ProfileMenu, type ProfileLink } from "../shared/profileMenu";
 import { SidebarNav } from "../sidebar/sidebarNav";
 import { HeadbarActions } from "./headbarActions";
 import { HeadbarShell } from "./headbarShell";
 
 const PROFILE_LINKS: ProfileLink[] = [
   { label: "Profile", href: "/admin/profile", icon: User },
-  { label: "Log out", href: "/admin/login", icon: LogOut },
+  { label: "Log out", href: LOGOUT_HREF, icon: LogOut },
 ];
 
 // On mobile the admin rail moves into this sheet, so it lists everything with labels.
 const DRAWER_FOOTER_NAV: NavItem[] = [{ label: "Profile", href: "/admin/profile", icon: User }, ...ADMIN_FOOTER_NAV];
 
 // Admin headbar: logo, notifications and account only (no nav list, no search).
-export function AdminHeadbar() {
+export function AdminHeadbar({ account, unread }: { account: HeadbarAccount; unread: number }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = () => setMenuOpen(false);
 
@@ -62,8 +61,8 @@ export function AdminHeadbar() {
           <BrandLogo href="/admin/dashboard" tag="Admin" />
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <HeadbarActions notificationsHref="/admin/notifications" unread={getUnreadCount("admin")} />
-          <ProfileMenu name="Super Admin" email="superadmin@konsera.test" links={PROFILE_LINKS} />
+          <HeadbarActions notificationsHref="/admin/notifications" unread={unread} />
+          <ProfileMenu name={account.name} email={account.email} links={PROFILE_LINKS} />
         </div>
       </div>
     </HeadbarShell>

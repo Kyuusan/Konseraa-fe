@@ -1,7 +1,8 @@
 "use client";
 
 import { Shuffle } from "lucide-react";
-import { type SubmitEvent, useState } from "react";
+import { type SubmitEvent, useState, useTransition } from "react";
+import { createPromoAction, updatePromoAction } from "@/app/(main)/organizer/promos/actions";
 import { Button } from "@/components/animate-ui/components/buttons/button";
 import { Input } from "@/components/ui/input";
 import { ButtonLink } from "@/components/userComponent/shared/buttonLink";
@@ -22,7 +23,7 @@ export interface PromoEventOption {
 
 const DISCOUNT_LABELS: Record<DiscountType, string> = {
   percentage: "Percentage",
-  fixed: "Fixed amount (USD)",
+  fixed_amount: "Fixed amount (IDR)",
 };
 
 // No 0/O or 1/I, so codes are easy to read out loud.
@@ -35,6 +36,8 @@ interface PromoFormProps {
   takenCodes: string[];
   /** Editing a code nobody has used yet; omitted when creating. */
   initial?: PromoFormValues;
+  /** The code being edited. */
+  promoId?: string;
 }
 
 const EMPTY: PromoFormValues = {
@@ -49,11 +52,13 @@ const EMPTY: PromoFormValues = {
   ends_on: "",
 };
 
-export function PromoForm({ events, takenCodes, initial }: PromoFormProps) {
+export function PromoForm({ events, takenCodes, initial, promoId }: PromoFormProps) {
   const editing = initial !== undefined;
   const [values, setValues] = useState<PromoFormValues>(initial ?? EMPTY);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [created, setCreated] = useState<{ code: string; discount: string } | null>(null);
+  const [formError, setFormError] = useState<string>();
+  const [pending, startSaving] = useTransition();
 
   const set = <K extends keyof PromoFormValues>(key: K, value: PromoFormValues[K]) =>
     setValues((current) => ({ ...current, [key]: value }));
@@ -76,16 +81,23 @@ export function PromoForm({ events, takenCodes, initial }: PromoFormProps) {
 
     if (result.success) {
       if (takenCodes.includes(result.data.code)) next.code = "You already have a code with this name.";
-      if (result.data.discount_type === "fixed" && result.data.discount_value > lowestPrice) {
+      if (result.data.discount_type === "fixed_amount" && result.data.discount_value > lowestPrice) {
         next.discount_value = `Cannot be more than the cheapest ticket (${formatPrice(lowestPrice)}).`;
       }
     }
 
     setErrors(next);
     if (!result.success || Object.keys(next).length > 0) return;
-    // Stands in for creating or updating the code on the backend: nothing is stored.
-    const cap = result.data.discount_type === "percentage" && result.data.max_discount_amount ? Number(result.data.max_discount_amount) : null;
-    setCreated({ code: result.data.code, discount: formatDiscount({ ...result.data, max_discount_amount: cap }) });
+    setFormError(undefined);
+    startSaving(async () => {
+      const answer = promoId ? await updatePromoAction(promoId, values) : await createPromoAction(values);
+      if (!answer.ok) {
+        setErrors(answer.errors ?? {});
+        setFormError(answer.error);
+        return;
+      }
+      setCreated({ code: answer.data.code, discount: formatDiscount(answer.data) });
+    });
   }
 
   if (created) {
@@ -152,7 +164,7 @@ export function PromoForm({ events, takenCodes, initial }: PromoFormProps) {
           </FormField>
           <FormField
             id="discount_value"
-            label={values.discount_type === "percentage" ? "Discount (%)" : "Discount (USD)"}
+            label={values.discount_type === "percentage" ? "Discount (%)" : "Discount (IDR)"}
             hint={values.discount_type === "percentage" ? "1 to 100." : `Up to ${formatPrice(lowestPrice)}, the cheapest ticket.`}
             error={errors.discount_value}
           >
@@ -168,11 +180,11 @@ export function PromoForm({ events, takenCodes, initial }: PromoFormProps) {
           {values.discount_type === "percentage" && (
             <FormField
               id="max_discount_amount"
-              label="Maximum discount (USD, optional)"
-              hint="Caps the discount on big orders, e.g. 15% off, up to $20."
+              label="Maximum discount (IDR, optional)"
+              hint="Caps the discount on big orders, e.g. 15% off, up to Rp100.000."
               error={errors.max_discount_amount}
             >
-              <Input {...text("max_discount_amount")} type="number" inputMode="decimal" min={0} step="0.5" className="h-11" />
+              <Input {...text("max_discount_amount")} type="number" inputMode="numeric" min={0} step="1000" className="h-11" />
             </FormField>
           )}
         </div>
@@ -212,9 +224,14 @@ export function PromoForm({ events, takenCodes, initial }: PromoFormProps) {
         </FormField>
       </FormSection>
 
-      <div className="flex justify-end">
-        <Button type="submit" hoverScale={1.02} className="h-12 rounded-full px-8 text-base font-semibold">
-          {editing ? "Save changes" : "Create promo code"}
+      <div className="flex flex-wrap items-center justify-end gap-4">
+        {formError && (
+          <p role="alert" className="text-sm text-danger">
+            {formError}
+          </p>
+        )}
+        <Button type="submit" hoverScale={1.02} disabled={pending} className="h-12 rounded-full px-8 text-base font-semibold">
+          {pending ? "Saving…" : editing ? "Save changes" : "Create promo code"}
         </Button>
       </div>
     </form>

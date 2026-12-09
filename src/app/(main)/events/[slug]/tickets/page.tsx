@@ -1,30 +1,33 @@
 import { notFound } from "next/navigation";
-import { getEventBySlug, getEventSessions, getEventTicketTiers } from "@/__fixtures__/events";
-import { getVenueLayout } from "@/__fixtures__/venueLayouts";
 import { param } from "@/components/userComponent/checkout/checkoutParams";
+import { ButtonLink } from "@/components/userComponent/shared/buttonLink";
 import { EmptyState } from "@/components/userComponent/shared/emptyState";
 import { PageHeader } from "@/components/userComponent/shared/pageHeader";
 import { VenueSeatMap } from "@/components/userComponent/shared/venueSeatMap";
 import { TierSelector } from "@/components/userComponent/ticketSelection/tierSelector";
+import { getCatalogEvent, getEventLayout, saleStateOf, tiersForSession } from "@/lib/api/catalog";
 import { formatDate, formatTime } from "@/lib/format";
-import { ButtonLink } from "@/components/userComponent/shared/buttonLink";
 
 type PageProps = {
   params: Promise<{ slug: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
+/** Events whose later sessions may still be on sale. */
+const ON_SALE = ["published", "ongoing"];
+
 export default async function Page({ params, searchParams }: PageProps) {
   const { slug } = await params;
-  const event = getEventBySlug(slug);
-  if (!event) notFound();
+  const data = await getCatalogEvent(slug);
+  if (!data) notFound();
 
-  const sessions = getEventSessions(event.id);
+  const { event, detail, sessions } = data;
   const requested = param(await searchParams, "session");
   const session = sessions.find((item) => item.id === requested) ?? sessions[0];
   const timeZone = event.venue.timezone;
-  const tiers = getEventTicketTiers(event.id);
-  const layout = getVenueLayout(event.venue.id);
+  const tiers = session ? tiersForSession(detail, session.id) : [];
+  const saleStates = Object.fromEntries(tiers.map((tier) => [tier.id, saleStateOf(tier)]));
+  const layout = await getEventLayout(event.slug);
 
   const backLink = (
     <ButtonLink href={`/events/${event.slug}`} variant="outline" hoverScale={1} className="rounded-full">Back to event</ButtonLink>
@@ -37,16 +40,18 @@ export default async function Page({ params, searchParams }: PageProps) {
         title={event.title}
         description={
           session
-            ? `${session.name} · ${formatDate(session.start_at, timeZone)} · ${formatTime(session.start_at, timeZone)} · ${event.venue.name}`
+            ? `${session.session_name} · ${formatDate(session.start_at, timeZone)} · ${formatTime(session.start_at, timeZone)} · ${event.venue.name}`
             : event.venue.name
         }
         actions={backLink}
       />
-      {event.status === "published" && session ? (
+      {ON_SALE.includes(event.status) && session && tiers.length > 0 ? (
         <TierSelector
-          eventSlug={event.slug}
+          eventId={event.id}
           sessionId={session.id}
           tiers={tiers}
+          saleStates={saleStates}
+          timeZone={timeZone}
           seatMap={
             layout.sections.length > 0 ? (
               <VenueSeatMap
@@ -62,7 +67,7 @@ export default async function Page({ params, searchParams }: PageProps) {
       ) : (
         <EmptyState
           title="Ticket sales are closed"
-          description="This event is no longer selling tickets."
+          description="This session isn't selling tickets right now."
           action={backLink}
         />
       )}

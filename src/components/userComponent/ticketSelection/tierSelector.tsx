@@ -1,36 +1,46 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { type ReactNode, useState } from "react";
-import { holdExpiry } from "@/__fixtures__/checkout";
+import { type ReactNode, useState, useTransition } from "react";
+import { holdTicketsAction } from "@/app/(main)/checkout/actions";
+import type { SaleState } from "@/lib/api/catalog";
 import { Button } from "@/components/animate-ui/components/buttons/button";
 import { MAX_TICKETS_PER_TRANSACTION } from "@/lib/constants";
 import type { TicketTier } from "@/types/event";
 import { cn } from "@/lib/utils";
-import { toCheckoutQuery } from "../checkout/checkoutParams";
 import { TierCard } from "./tierCard";
 
 interface TierSelectorProps {
-  eventSlug: string;
+  eventId: string;
   sessionId: string;
+  /** Tiers as this session sells them (what is left of each). */
   tiers: TicketTier[];
+  /** Per tier id, worked out on the server when the page loaded. */
+  saleStates: Record<string, SaleState>;
+  timeZone: string;
   /** Shown above the tiers, so buyers can match tiers to areas. */
   seatMap?: ReactNode;
 }
 
-export function TierSelector({ eventSlug, sessionId, tiers, seatMap }: TierSelectorProps) {
+export function TierSelector({ eventId, sessionId, tiers, saleStates, timeZone, seatMap }: TierSelectorProps) {
   const router = useRouter();
   const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const [error, setError] = useState<string>();
+  const [pending, startHolding] = useTransition();
   const total = Object.values(quantities).reduce((sum, quantity) => sum + quantity, 0);
   const remaining = MAX_TICKETS_PER_TRANSACTION - total;
 
+  // POST /checkout/carts for each tier, then the booking; checkout opens on it.
   function holdTickets() {
     const items = tiers
       .filter((tier) => (quantities[tier.id] ?? 0) > 0)
       .map((tier) => ({ ticket_tier_id: tier.id, event_session_id: sessionId, quantity: quantities[tier.id] ?? 0 }));
-    // Stands in for the held_until returned by POST /carts.
-    const heldUntil = holdExpiry(new Date());
-    router.push(`/checkout?${toCheckoutQuery({ eventSlug, sessionId, items, heldUntil })}`);
+    setError(undefined);
+    startHolding(async () => {
+      const answer = await holdTicketsAction(eventId, items);
+      if (answer.ok) router.push(`/checkout?booking=${encodeURIComponent(answer.bookingCode)}`);
+      else setError(answer.error);
+    });
   }
 
   return (
@@ -45,6 +55,8 @@ export function TierSelector({ eventSlug, sessionId, tiers, seatMap }: TierSelec
               <TierCard
                 key={tier.id}
                 tier={tier}
+                sale={saleStates[tier.id] ?? { state: "open" }}
+                timeZone={timeZone}
                 quantity={quantity}
                 max={Math.min(tier.max_per_transaction, tier.available_quota, quantity + remaining)}
                 onChange={(value) => setQuantities((current) => ({ ...current, [tier.id]: value }))}
@@ -66,15 +78,20 @@ export function TierSelector({ eventSlug, sessionId, tiers, seatMap }: TierSelec
             </p>
           </div>
           <p className="text-sm text-text-muted">
-            Your tickets are held for a few minutes after you continue, so you can finish checkout.
+            Your tickets are held for an hour after you continue, so you can finish checkout.
           </p>
+          {error && (
+            <p role="alert" className="text-sm text-danger">
+              {error}
+            </p>
+          )}
           <Button
             onClick={holdTickets}
-            disabled={total === 0}
+            disabled={total === 0 || pending}
             hoverScale={1.02}
             className="h-12 w-full rounded-full text-base font-semibold"
           >
-            Hold tickets
+            {pending ? "Holding…" : "Hold tickets"}
           </Button>
         </div>
       </aside>

@@ -29,6 +29,16 @@ export const ArrivalsSchema = z.object({
 });
 export type Arrivals = z.infer<typeof ArrivalsSchema>;
 
+export const AttendanceForecastSchema = z.object({
+  tickets_sold: z.int().nonnegative(),
+  /** Tickets of finished past events the rate is based on. */
+  history_tickets: z.int().nonnegative(),
+  /** null without enough history. */
+  show_up_percent: z.int().min(0).max(100).nullable(),
+  expected_attendance: z.int().nonnegative().nullable(),
+});
+export type AttendanceForecast = z.infer<typeof AttendanceForecastSchema>;
+
 export const EventAnalyticsSchema = z.object({
   daily: z.array(DailySalesSchema),
   window_tickets: z.int().nonnegative(),
@@ -36,5 +46,7 @@ export const EventAnalyticsSchema = z.object({
   tiers: z.array(TierSalesSchema),
   /** null until the gates of at least one session have opened. */
   arrivals: ArrivalsSchema.nullable(),
+  /** Expected attendance from the show-up rate of the organizer's finished events. */
+  forecast: AttendanceForecastSchema.nullish().transform((value) => value ?? null),
 });
 export type EventAnalytics = z.infer<typeof EventAnalyticsSchema>;

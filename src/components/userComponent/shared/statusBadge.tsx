@@ -4,6 +4,7 @@ import type { BookingStatus, PaymentStatus } from "@/types/booking";
 import type { EVENT_STATUSES } from "@/types/event";
 import type { CheckInResult, Gatekeeper } from "@/types/gatekeeper";
 import type { OrganizerVerificationStatus } from "@/types/organizer";
+import type { Payout } from "@/types/payout";
 import type { PromoStatus } from "@/types/promo";
 import type { RefundRequestStatus } from "@/types/refund";
 import type { TicketStatus } from "@/types/ticket";
@@ -19,6 +20,7 @@ type Status =
   | User["status"]
   | CheckInResult
   | Gatekeeper["status"]
+  | Payout["status"]
   | (typeof EVENT_STATUSES)[number];
 
 // lime = done/active, pink = waiting on someone, muted = finished/neutral,
@@ -38,6 +40,7 @@ const STATUS_TONE: Record<Status, keyof typeof TONES> = {
   checked_in: "positive",
   published: "positive",
   approved: "positive",
+  processed: "positive",
   ongoing: "positive",
   active: "positive",
   pending: "attention",
@@ -58,7 +61,10 @@ const STATUS_TONE: Record<Status, keyof typeof TONES> = {
   inactive: "neutral",
   expired: "warning",
   duplicate: "warning",
+  not_yet_open: "warning",
+  closed: "warning",
   suspended: "warning",
+  on_hold: "warning",
   banned: "danger",
   invalid: "danger",
   failed: "danger",

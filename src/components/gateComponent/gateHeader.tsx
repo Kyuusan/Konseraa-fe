@@ -2,9 +2,10 @@
 
 import { Bell, LogOut, User } from "lucide-react";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { clearDemoCookie, DEMO_GATEKEEPER_COOKIE } from "@/__fixtures__/demoState";
+import { usePathname, useSearchParams } from "next/navigation";
+import { startTransition } from "react";
 import { Button } from "@/components/animate-ui/components/buttons/button";
+import { logoutAction } from "@/lib/auth/logout";
 import { cn } from "@/lib/utils";
 
 const LINKS = [
@@ -16,13 +17,10 @@ const LINKS = [
 // notifications, profile and sign out.
 export function GateHeader({ name, unread }: { name: string; unread: number }) {
   const pathname = usePathname();
-  const router = useRouter();
   const session = useSearchParams().get("session");
 
   function signOut() {
-    clearDemoCookie(DEMO_GATEKEEPER_COOKIE);
-    router.push("/login");
-    router.refresh();
+    startTransition(() => logoutAction());
   }
 
   return (

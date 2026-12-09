@@ -2,13 +2,14 @@
 
 import { Briefcase, CalendarDays, CheckCheck, Info, ScanLine, Star, Ticket, Wallet, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { Button } from "@/components/animate-ui/components/buttons/button";
 import { Tabs, TabsContent, TabsContents, TabsList, TabsTrigger } from "@/components/animate-ui/components/radix/tabs";
 import { EmptyState } from "@/components/userComponent/shared/emptyState";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { AppNotification, NotificationType } from "@/types/notification";
+import { markNotificationsReadAction } from "./notificationActions";
 
 const TIME_ZONE = "Asia/Jakarta";
 
@@ -22,14 +23,21 @@ const ICONS: Record<NotificationType, LucideIcon> = {
   system: Info,
 };
 
-// Shared by every role. Marking as read stands in for PATCH calls and lasts until reload.
+// Shared by every role. Read state is saved on the backend (PUT /notifications/{id}).
 export function NotificationCenter({ notifications: initial }: { notifications: AppNotification[] }) {
   const [notifications, setNotifications] = useState(initial);
+  const [, startSaving] = useTransition();
   const unread = notifications.filter((item) => !item.is_read);
 
-  const markRead = (id: string) =>
-    setNotifications((current) => current.map((item) => (item.id === id ? { ...item, is_read: true } : item)));
-  const markAllRead = () => setNotifications((current) => current.map((item) => ({ ...item, is_read: true })));
+  function save(ids: string[]) {
+    if (ids.length === 0) return;
+    setNotifications((current) => current.map((item) => (ids.includes(item.id) ? { ...item, is_read: true } : item)));
+    startSaving(async () => {
+      await markNotificationsReadAction(ids);
+    });
+  }
+  const markRead = (id: string) => save(notifications.some((item) => item.id === id && !item.is_read) ? [id] : []);
+  const markAllRead = () => save(unread.map((item) => item.id));
 
   const tabs = [
     { value: "all", label: `All (${notifications.length})`, items: notifications },

@@ -1,4 +1,5 @@
-const priceFormatter = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+/** Rupiah with Indonesian grouping and no decimals, e.g. "Rp 150.000" (agreed currency: IDR). */
+const priceFormatter = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 
 /** The only way prices are shown. Amounts come from the backend as-is. */
 export function formatPrice(amount: number) {
@@ -28,16 +29,11 @@ export function formatNumber(value: number) {
   return numberFormatter.format(value);
 }
 
-const compactPriceFormatter = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  notation: "compact",
-  maximumFractionDigits: 1,
-});
+const compactNumberFormatter = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 
-/** Short price for chart labels, e.g. $161.8K. */
+/** Short Rupiah for chart labels, e.g. "Rp161.8M" (English abbreviations, like the rest of the UI). */
 export function formatPriceCompact(amount: number) {
-  return compactPriceFormatter.format(amount);
+  return `Rp${compactNumberFormatter.format(amount)}`;
 }
 
 /** The current calendar year, for ranges like a date-of-birth picker. */

@@ -7,6 +7,8 @@ import { UNPAID_ORDER_EXPIRY_MINUTES } from "@/lib/constants";
 import { formatDate, formatDateTime, formatPrice, formatTime } from "@/lib/format";
 import type { UserOrder } from "@/types/booking";
 import { ButtonLink } from "../shared/buttonLink";
+import { ReportDialog } from "../community/reportDialog";
+import { InvoiceLink } from "../shared/invoiceLink";
 import { Countdown } from "../shared/countdown";
 import { StatusBadge } from "../shared/statusBadge";
 import { TicketCard } from "../shared/ticketCard";
@@ -56,7 +58,7 @@ export function OrderCard({ order: initial, resumeHref }: OrderCardProps) {
         </p>
         {refundPending && refund?.request && (
           <p className="text-sm text-accent-pink">
-            Refund requested {formatDate(refund.request.requested_at, timeZone)}. Waiting for the organizer; your tickets are on hold.
+            Refund requested {formatDate(refund.request.created_at, timeZone)}. Waiting for the organizer; your tickets are on hold.
           </p>
         )}
         {refund?.request?.status === "rejected" && (
@@ -91,12 +93,14 @@ export function OrderCard({ order: initial, resumeHref }: OrderCardProps) {
             </ButtonLink>
           </div>
         ) : order.status === "paid" && !refundPending ? (
-          <div className="flex flex-wrap gap-2 sm:justify-end">
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+            <ReportDialog target="booking" targetId={order.id} compact />
             {refund?.eligible && (
               <ButtonLink href={`/orders/${order.booking_code}/refund`} variant="ghost" className="h-10 rounded-full px-4">
                 Request refund
               </ButtonLink>
             )}
+            <InvoiceLink bookingCode={order.booking_code} variant="ghost" className="h-10 rounded-full px-4" />
             <ButtonLink href="/tickets" variant="outline" className="h-10 rounded-full px-5">
               View tickets
             </ButtonLink>
@@ -105,6 +109,11 @@ export function OrderCard({ order: initial, resumeHref }: OrderCardProps) {
           <ButtonLink href={`/events/${order.event_slug}`} variant="outline" className="h-10 rounded-full px-5">
             Buy again
           </ButtonLink>
+        ) : order.paid_at ? (
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+            <ReportDialog target="booking" targetId={order.id} compact />
+            <InvoiceLink bookingCode={order.booking_code} variant="ghost" className="h-10 rounded-full px-4" />
+          </div>
         ) : null}
       </div>
     </TicketCard>

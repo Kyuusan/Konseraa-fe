@@ -17,8 +17,14 @@ export const REFUND_REASON_LABELS: Record<RefundReason, string> = {
   other: "Something else",
 };
 
-export const REFUND_REQUEST_STATUSES = ["requested", "approved", "rejected"] as const;
+/** refund_status in the backend; "processed" = the money went back. */
+export const REFUND_REQUEST_STATUSES = ["requested", "approved", "rejected", "processed"] as const;
 export type RefundRequestStatus = (typeof REFUND_REQUEST_STATUSES)[number];
+
+/** The backend stores the reason as text; known keys get their label, anything else shows as written. */
+const REASON_LABEL = new Map<string, string>(Object.entries(REFUND_REASON_LABELS));
+export const refundReasonLabel = (reason: string | null) =>
+  reason ? (REASON_LABEL.get(reason) ?? reason) : "No reason given";
 
 /** What the buyer submits. */
 export const RefundRequestFormSchema = z
@@ -46,30 +52,36 @@ export const OrderRefundSchema = z.object({
   request: z
     .object({
       status: z.enum(REFUND_REQUEST_STATUSES),
-      requested_at: IsoDateTime,
+      created_at: IsoDateTime,
       rejection_reason: z.string().nullable(),
     })
     .nullable(),
 });
 export type OrderRefund = z.infer<typeof OrderRefundSchema>;
 
-/** A refund request as the organizer reviews it. */
+/** models.RefundReview: a refund request as the organizer reviews it (GET /checkout/refund-reviews). */
 export const RefundRequestSchema = z.object({
   id: z.uuid(),
+  booking_id: z.uuid(),
   booking_code: z.string(),
   buyer_name: z.string(),
-  buyer_email: z.email(),
+  buyer_email: z.string(),
+  event_id: z.uuid(),
   event_title: z.string(),
-  session_name: z.string(),
+  session_name: z
+    .string()
+    .nullable()
+    .transform((value) => value ?? "Main show"),
   session_start_at: IsoDateTime,
+  /** IANA zone of the venue: session times show in venue time. */
   venue_timezone: z.string(),
   tier_summary: z.string(),
-  ticket_count: z.int().positive(),
+  ticket_count: z.int().nonnegative(),
   amount: z.number().nonnegative(),
-  reason: z.enum(REFUND_REASONS),
+  reason: z.string().nullable(),
   note: z.string().nullable(),
   status: z.enum(REFUND_REQUEST_STATUSES),
-  requested_at: IsoDateTime,
+  created_at: IsoDateTime,
   decided_at: IsoDateTime.nullable(),
   rejection_reason: z.string().nullable(),
 });

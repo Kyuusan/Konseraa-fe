@@ -1,10 +1,9 @@
-import { getUserOrders } from "@/__fixtures__/orders";
-import { toCheckoutQuery } from "@/components/userComponent/checkout/checkoutParams";
 import { OrderCard } from "@/components/userComponent/orders/orderCard";
 import { OrderTabs } from "@/components/userComponent/orders/orderTabs";
 import { SectionTabs } from "@/components/userComponent/shared/sectionTabs";
 import { TICKET_SECTIONS } from "@/components/userComponent/shared/ticketSections";
 import { PageHeader } from "@/components/userComponent/shared/pageHeader";
+import { getOrders, isAwaitingMethod, toUserOrder } from "@/lib/api/orders";
 import type { BookingStatus } from "@/types/booking";
 
 const GROUPS: { value: string; label: string; statuses: BookingStatus[] | null }[] = [
@@ -14,16 +13,18 @@ const GROUPS: { value: string; label: string; statuses: BookingStatus[] | null }
   { value: "closed", label: "Expired and refunded", statuses: ["expired", "cancelled", "refunded", "partially_refunded"] },
 ];
 
-export default function Page() {
-  const orders = getUserOrders().map(({ order, resume }) => ({
-    order,
-    node: (
-      <OrderCard
-        order={order}
-        resumeHref={resume ? `/payment/${order.booking_code}?${toCheckoutQuery(resume.selection, resume.extra)}` : null}
-      />
-    ),
-  }));
+export default async function Page() {
+  const orders = (await getOrders()).map((view) => {
+    const order = toUserOrder(view);
+    const code = encodeURIComponent(order.booking_code);
+    // Unpaid orders go back to where they stopped: checkout (no payment yet) or the payment page.
+    const resumeHref = isAwaitingMethod(view)
+      ? `/checkout?booking=${code}`
+      : order.status === "awaiting_payment"
+        ? `/payment/${code}`
+        : null;
+    return { order, node: <OrderCard order={order} resumeHref={resumeHref} /> };
+  });
 
   return (
     <div className="space-y-8">

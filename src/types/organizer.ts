@@ -36,24 +36,29 @@ export const DocumentFileSchema = z.object({
 });
 export type DocumentFile = z.infer<typeof DocumentFileSchema>;
 
-/** organizer_verifications.document_type values the UI uploads. */
-export const DOCUMENT_TYPES = ["id_card", "business_license"] as const;
+/** document_type of POST /organizers/{id}/documents (private documents). */
+export const DOCUMENT_TYPES = ["ktp", "nib"] as const;
 export type DocumentType = (typeof DOCUMENT_TYPES)[number];
 
 export const DOCUMENT_LABELS: Record<DocumentType, string> = {
-  id_card: "ID card (KTP)",
-  business_license: "NIB or deed of establishment",
+  ktp: "ID card (KTP)",
+  nib: "NIB or deed of establishment",
 };
 
-/** One row of organizer_verifications: one uploaded document and its review. */
+/** Older rows may carry other document types; show those as they are. */
+const LABEL_BY_TYPE = new Map<string, string>(Object.entries(DOCUMENT_LABELS));
+export const documentLabel = (type: string) => LABEL_BY_TYPE.get(type) ?? type.replaceAll("_", " ");
+
+/** models.OrganizerVerification: one uploaded document and its review. */
 export const OrganizerVerificationSchema = z.object({
   id: z.uuid(),
   organizer_id: z.uuid(),
-  document_type: z.enum(DOCUMENT_TYPES),
+  document_type: z.string(),
+  /** "/private-documents/{id}": only the owner or an admin can download it, with their token. */
   document_url: z.string(),
   status: z.enum(ORGANIZER_VERIFICATION_STATUSES),
-  reviewed_at: z.iso.datetime({ offset: true }).nullable(),
-  rejection_reason: z.string().nullable(),
+  reviewed_at: z.iso.datetime({ offset: true }).nullish().transform((value) => value ?? null),
+  rejection_reason: z.string().nullish().transform((value) => value ?? null),
   created_at: z.iso.datetime({ offset: true }),
 });
 export type OrganizerVerification = z.infer<typeof OrganizerVerificationSchema>;
@@ -71,10 +76,12 @@ export type OrganizerApplication = z.infer<typeof OrganizerApplicationSchema>;
 /** File name from a stored document URL, for display. */
 export const documentName = (url: string) => decodeURIComponent(url.split("/").at(-1) ?? url);
 
-/** Not in spec: a row of the organizer's own events, with its sales so far. */
+/** models.ManagedEvent: a row of the organizer's own events, with its sales so far. */
 export const OrganizerEventSchema = ConcertEventSchema.extend({
+  /** Null until the event has a session (drafts). */
+  starts_at: z.iso.datetime({ offset: true }).nullable(),
   tickets_sold: z.int().nonnegative(),
-  ticket_capacity: z.int().positive(),
+  ticket_capacity: z.int().nonnegative(),
   gross_revenue: z.number().nonnegative(),
   rejection_reason: z.string().nullable(),
   updated_at: z.iso.datetime({ offset: true }),

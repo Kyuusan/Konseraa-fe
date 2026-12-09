@@ -10,33 +10,52 @@ export const TICKET_STATUSES = [
 ] as const;
 export type TicketStatus = (typeof TICKET_STATUSES)[number];
 
-// Shape follows openapi-spec.yaml. Fields marked "not in spec" are what the
-// e-ticket screen (PRD §13.6) shows; confirm with backend.
+const IsoDateTime = z.iso.datetime({ offset: true });
+
+/** models.TicketView: a ticket as the e-ticket screen shows it (GET /tickets, /tickets/{id}). */
 export const TicketSchema = z.object({
   id: z.uuid(),
   ticket_code: z.string(),
   status: z.enum(TICKET_STATUSES),
-  qr_code_url: z.url(),
-  event_title: z.string(),
-  session_start_at: z.iso.datetime({ offset: true }),
-  /** Not in spec. */
+  booking_id: z.uuid(),
+  booking_code: z.string(),
+  event_id: z.uuid(),
   event_slug: z.string(),
-  /** Not in spec. */
-  session_name: z.string(),
-  /** Not in spec. */
+  event_title: z.string(),
+  event_status: z.string(),
+  session_name: z
+    .string()
+    .nullable()
+    .transform((value) => value ?? "Main show"),
+  session_start_at: IsoDateTime,
+  session_end_at: IsoDateTime,
   tier_name: z.string(),
-  /** Not in spec: null for non-seated events. */
+  /** null for standing areas. */
   seat_label: z.string().nullable(),
-  /** Not in spec. */
   venue_name: z.string(),
-  /** Not in spec: IANA zone of the venue. */
+  venue_city: z.string(),
+  /** IANA zone of the venue. */
   venue_timezone: z.string(),
-  /** Not in spec: shown in the e-ticket watermark (PRD §13.6). */
   holder_name: z.string(),
+  /** Shown in the e-ticket watermark (PRD §7.1): a hash of the holder. */
+  watermark_hash: z.string(),
+  /** Transfers close 1 day before the show (worked out by the backend). */
+  transfer_locked: z.boolean(),
+  /** A refund request on the order is open: the ticket waits. */
+  on_hold: z.boolean(),
+  checked_in_at: IsoDateTime.nullable(),
 });
 export type Ticket = z.infer<typeof TicketSchema>;
 
-/** Body of POST /tickets/{id}/transfer (in spec). */
+/** models.TicketQR: the rotating QR payload and when to fetch the next one. */
+export const TicketQrSchema = z.object({
+  token: z.string(),
+  expires_at: IsoDateTime,
+  refresh_at: IsoDateTime,
+});
+export type TicketQr = z.infer<typeof TicketQrSchema>;
+
+/** Body of POST /tickets/{id}/transfers. */
 export const TicketTransferSchema = z.object({
   to_email: z.email("Enter the email of the person you're sending it to."),
 });
