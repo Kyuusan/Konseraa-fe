@@ -274,7 +274,8 @@ Organizer → **Analytics** → pilih event.
 
 Pembayaran memakai **Midtrans Snap**. Pembeli memilih metode (VA, QRIS, GoPay, dan lain-lain) di jendela Midtrans, bukan di halaman Konsera. Webhook Midtrans tidak bisa mencapai `localhost`, jadi **backend menanyakan status ke Midtrans** sendiri: saat halaman pembayaran dibuka, tiap 5 detik selama halaman itu terbuka, dan tiap 1 menit di latar belakang. Tidak perlu ngrok.
 
-**Sekali saja: client key.** Agar Snap tampil sebagai popup, `MIDTRANS_CLIENT_KEY` di `konsera-backend/.env` harus berisi **Client Key** sandbox (diawali `SB-Mid-client-`), sedangkan `MIDTRANS_SERVER_KEY` berisi **Server Key** (`SB-Mid-server-`). Keduanya ada di Midtrans Dashboard (mode Sandbox) → **Settings → Access Keys**. Restart backend setelah mengubahnya.
+**Sekali saja: client key.** Agar Snap tampil sebagai popup, `MIDTRANS_CLIENT_KEY` di `konsera-backend/.env` harus berisi **Client Key** sandbox (biasanya `SB-Mid-client-…` atau `Mid-client-…`), sedangkan `MIDTRANS_SERVER_KEY` berisi **Server Key** dari akun yang sama. Keduanya ada di Midtrans Dashboard (mode Sandbox) → **Settings → Access Keys**. Restart backend setelah mengubahnya.
+- Akun Midtrans baru: key sandbox bisa tanpa awalan `SB-` (misalnya `Mid-client-…`); itu normal. **Signature Secret Key** di halaman yang sama boleh diisi ke `MIDTRANS_SIGNATURE_KEY` (dipakai webhook nanti); pengecekan status tidak membutuhkannya.
 - Jika client key kosong atau salah, Konsera **tidak** mengirimnya ke browser. Pembeli dibawa ke halaman Snap penuh (redirect), lalu kembali ke halaman pembayaran Konsera. Alurnya tetap berfungsi.
 
 Langkah uji:
@@ -325,7 +326,7 @@ Langkah uji:
 | Email tidak masuk | Periksa `SMTP_*` di `.env` backend dan folder Spam. Pengirim berjalan tiap 5 menit, dan log backend menulis `[REMINDER]` bila gagal. |
 | Scan: "Gate not open" | Sesi belum masuk jam gerbang (2 jam sebelum mulai). |
 | Scan: "invalid" | Gatekeeper tidak ditugaskan ke event ini, sesi yang dipilih salah, atau QR sudah lebih dari 5 menit. |
-| Klik Pay langsung pindah ke halaman Midtrans (bukan popup) | `MIDTRANS_CLIENT_KEY` kosong atau berisi server key. Isi dengan Client Key `SB-Mid-client-…`, restart backend. |
+| Klik Pay langsung pindah ke halaman Midtrans (bukan popup) | `MIDTRANS_CLIENT_KEY` kosong atau berisi server key. Isi dengan Client Key sandbox (`SB-Mid-client-…` atau `Mid-client-…`), restart backend. |
 | Sudah bayar di simulator tapi tetap "Waiting for payment" | Tunggu ±5 detik atau klik **Check now**. Pastikan backend jalan dan `MIDTRANS_SERVER_KEY` adalah server key sandbox. |
 | Situs masih maintenance setelah dimatikan | Tunggu ±15 detik (cache) lalu muat ulang. |
 | `Hold tickets` gagal: "not on sale right now" | Tier di luar jendela *Sales open/close*. Ini memang perilaku yang benar. |
